@@ -1,5 +1,7 @@
 # Validation
 
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
 Open `tests/run_tests.gd` in Godot's Script Editor and use **File > Run**
 (Ctrl+Shift+X). This is an `@tool EditorScript` in the main project. Progress and
 results appear in Output, and the editor remains open and responsive. Running it

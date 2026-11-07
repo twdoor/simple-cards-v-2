@@ -1,5 +1,7 @@
 # Architecture and ownership
 
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
 The addon lives entirely in `addons/simple_cards`. Examples depend on the addon;
 the addon must never depend on examples. `tests/validation_runner.gd` verifies a separate
 addon-only installation to protect that boundary.

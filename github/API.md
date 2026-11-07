@@ -1,6 +1,8 @@
 # API Reference
 
-> **Experimental:** The multiplayer API is available for testing in this release, but its class names, command payloads, visibility rules, and helper methods may change before it is considered stable.
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
+> **Experimental:** The multiplayer API is available for testing, but its class names, command payloads, visibility rules, and helper methods may change before it is considered stable.
 
 ### <img src="assets/icon_card.png"> Card
 
@@ -636,7 +638,7 @@ func get_focus_neighbor(index: int, direction: String, card_count: int) -> int
 
 #### Creating Custom Shapes
 
-Override `_compute_raw_cards()` to return a `LayoutResult` with card center positions and rotations. The base class preserves those positions instead of normalizing them to the content bounds. Shapes that want top-left placement should return centers offset by each card's `pivot_offset`; shapes that want centered layouts can return positions around `Vector2.ZERO`.
+Override `_compute_raw_cards()` to return a `LayoutResult` with card center positions and rotations. The base class preserves the returned positions. Shapes that want top-left placement should return centers offset by each card's `pivot_offset`; shapes that want centered layouts can return positions around `Vector2.ZERO`.
 
 Optionally override `get_layout_bounds()` when the shape has a logical footprint larger than the currently occupied cards. `LineShape` uses this to report the full `max_width` region so `BEGIN`, `CENTER`, and `END` alignment share the same bounds.
 

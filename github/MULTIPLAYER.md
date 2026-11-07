@@ -1,5 +1,7 @@
 # Multiplayer (Experimental)
 
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
 Simple Cards includes experimental opt-in card synchronization through scene-local `CardNetworkManager` nodes.
 
 > **Experimental:** The multiplayer API is available for testing, but class names, command payloads, visibility behavior, and helper methods may change before it is considered stable.

@@ -1,5 +1,7 @@
 # Custom Multiplayer (Experimental)
 
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
 This guide is for authors who want Simple Cards to use their own multiplayer infrastructure instead of the built-in `CardServerAuthoritativeNetwork` or `CardPeerToPeerNetwork`.
 
 > **Experimental:** The multiplayer API is available for testing, but class names, command payloads, visibility behavior, and helper methods may change before it is considered stable.

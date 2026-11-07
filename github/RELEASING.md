@@ -1,12 +1,14 @@
 # Building a release
 
+[Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
+
 Use the Godot 4.7.2 editor. Save all files first; validation and packaging read
 saved files from disk. The root `LICENSE` is the canonical license text.
 
 ## Verify the version
 
 Set the version in `addons/simple_cards/plugin.cfg` and `project.godot`, and add
-the version/date to `CHANGELOG.md`. The packager takes its version from
+the version/date to [CHANGELOG.md](CHANGELOG.md). The packager takes its version from
 `plugin.cfg`. Check the examples and API docs describe the final implementation.
 
 ## Run checks
@@ -56,7 +58,7 @@ The builder writes `.releases/<version>/`:
 - `addon.zip`: `addons/simple_cards/`, ready to copy into another project.
 - `project.zip`: the examples project, addon, docs, tests, and release tools.
 - `<version-with-v>.zip`, for example `2v14.zip`: the addon inside a matching
-  top-level folder, following the previous Asset Library package structure.
+  top-level folder for Asset Library packaging.
 
 Every archive includes `addons/simple_cards/LICENSE`, copied from the root
 license. The project archive also includes the root license. The builder reopens
