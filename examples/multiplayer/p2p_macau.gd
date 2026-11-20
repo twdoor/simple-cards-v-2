@@ -98,9 +98,7 @@ func _configure_cards() -> void:
 	deck_manager.network_spawn_cards = true
 
 	draw_pile.show_cards = true
-	draw_pile.face_up = false
 	play_pile.show_cards = true
-	play_pile.face_up = true
 
 	_set_default_network_id(draw_pile, &"macau_draw")
 	_set_default_network_id(play_pile, &"macau_discard")
@@ -155,7 +153,6 @@ func _get_or_create_network_hand(index: int) -> CardContainer:
 	hand.name = "NetworkSeat%d" % index
 	hand.visible = false
 	hand.show_cards = false
-	hand.face_up = false
 	hand.max_cards = -1
 	hand.cards_focusable = false
 	hand.preview_enabled = false
@@ -204,7 +201,6 @@ func _prepare_hand_container(hand: CardContainer) -> void:
 		hand.cards_focusable = true
 	if hand is CardPile:
 		(hand as CardPile).show_cards = false
-		(hand as CardPile).face_up = false
 
 
 func _transfer_cards_to_new_seat_nodes(previous_hands: Array) -> void:
@@ -316,8 +312,9 @@ func _start_match() -> void:
 	_clear_table()
 	deck_manager.setup(_build_macau_deck(player_peer_ids.size()), draw_pile)
 	await _deal_starting_hands()
-	await draw_pile.deal_to(play_pile, 1, Card.MoveConfig.new(DEAL_DURATION))
-	_show_discard_top()
+	var discard_config := Card.MoveConfig.new(DEAL_DURATION)
+	discard_config.face = Card.MoveFace.FRONT
+	await draw_pile.deal_to(play_pile, 1, discard_config)
 	card_network.end_suppressed_routing()
 
 	phase = Phase.PLAYING
@@ -346,12 +343,13 @@ func _build_macau_deck(player_count: int) -> CardDeck:
 
 
 func _deal_starting_hands() -> void:
+	var config := Card.MoveConfig.new(DEAL_DURATION, -1, 0.02)
+	config.face = Card.MoveFace.FRONT
 	for _round_index in STARTING_HAND_SIZE:
 		for peer_id in player_peer_ids:
 			var hand := _hand_for_peer(peer_id)
 			if hand:
-				await draw_pile.deal_to(hand, 1, Card.MoveConfig.new(DEAL_DURATION, -1, 0.02))
-				_show_hand_top_card(hand)
+				await draw_pile.deal_to(hand, 1, config)
 
 
 func _clear_table() -> void:
@@ -385,7 +383,6 @@ func _on_card_clicked(card: Card) -> void:
 func _preview_local_play(card: Card) -> void:
 	card_network.begin_suppressed_routing()
 	card._move_to_local(play_pile, Card.MoveConfig.new(PLAY_DURATION))
-	card.is_front_face = true
 	card_network.end_suppressed_routing()
 	_apply_local_view()
 
@@ -424,7 +421,6 @@ func _play_card_on_host(card_id: StringName, peer_id: int, broadcast_result: boo
 
 	card_network.begin_suppressed_routing()
 	card._move_to_local(play_pile, Card.MoveConfig.new(PLAY_DURATION))
-	card.is_front_face = true
 	card_network.end_suppressed_routing()
 
 	var message := _apply_play_effect(card, peer_id)
@@ -564,14 +560,15 @@ func _draw_cards_for_peer(peer_id: int, count: int) -> int:
 	if not hand:
 		return 0
 
+	var config := Card.MoveConfig.new(DRAW_DURATION)
+	config.face = Card.MoveFace.FRONT
 	var drawn := 0
 	for _i in count:
 		if draw_pile.is_empty():
 			await _refill_draw_pile_from_discard()
 		if draw_pile.is_empty():
 			break
-		await draw_pile.deal_to(hand, 1, Card.MoveConfig.new(DRAW_DURATION))
-		_show_hand_top_card(hand)
+		await draw_pile.deal_to(hand, 1, config)
 		drawn += 1
 
 	return drawn
@@ -587,23 +584,10 @@ func _refill_draw_pile_from_discard() -> void:
 		if card != top_card:
 			refill_cards.append(card)
 
-	await play_pile.move_cards_to(refill_cards, draw_pile, Card.MoveConfig.new(DISCARD_REFILL_DURATION, -1, 0.0, true))
-	for card in draw_pile.cards:
-		card.is_front_face = false
+	var config := Card.MoveConfig.new(DISCARD_REFILL_DURATION, -1, 0.0, true)
+	config.face = Card.MoveFace.BACK
+	await play_pile.move_cards_to(refill_cards, draw_pile, config)
 	draw_pile.shuffle()
-	_show_discard_top()
-
-
-func _show_hand_top_card(hand: CardContainer) -> void:
-	var card := hand.get_card_at(-1)
-	if card:
-		card.is_front_face = true
-
-
-func _show_discard_top() -> void:
-	var card := play_pile.peek_top()
-	if card:
-		card.is_front_face = true
 
 
 func _is_card_playable(card: Card) -> bool:

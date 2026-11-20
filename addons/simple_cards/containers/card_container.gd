@@ -643,7 +643,7 @@ func _handle_container_full() -> void: pass
 ## Return the value to actually store. Default: pass through unchanged.
 func _clamp_max_cards(value: int) -> int: return value
 
-## Override to apply container-specific state when a card enters (e.g. face down, disabled).
+## Override to apply additional container-specific state when a card enters.
 func _apply_card_state(card: Card) -> void: pass
 
 ## Override to restore card state when it leaves this container.

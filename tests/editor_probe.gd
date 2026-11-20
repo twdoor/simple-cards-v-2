@@ -65,6 +65,11 @@ func _check_panel_layout() -> bool:
 	panel.theme = EditorInterface.get_base_control().theme
 	capture.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel._populate_layout_types()
+	if not panel._layout_types.any(func(layout): return layout.name == "CardViewportLayout"):
+		push_error("Layout picker did not discover the viewport example.")
+		capture.queue_free()
+		return false
 	var artifacts := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--artifacts="): artifacts = arg.trim_prefix("--artifacts=")

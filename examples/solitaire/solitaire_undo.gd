@@ -136,9 +136,6 @@ func _undo_card_move(record: MoveRecord) -> void:
 		var card: Card = record.cards[i]
 		card.move_to(source, Card.MoveConfig.new(UNDO_MOVE_DURATION, record.source_index + i))
 
-	if not record.cards.is_empty():
-		await record.cards.back().move_completed
-
 	if record.flipped_card:
 		record.flipped_card.is_front_face = false
 
@@ -147,32 +144,37 @@ func _undo_card_move(record: MoveRecord) -> void:
 	_apply_rules(source)
 	_apply_rules(target)
 
+	# Rearranging a pile can replace its active tweens. Finish undo independently.
+	if not record.cards.is_empty():
+		await get_tree().create_timer(UNDO_MOVE_DURATION, false).timeout
+
 
 func _undo_draw(record: MoveRecord) -> void:
+	var config := Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.8)
+	config.face = Card.MoveFace.BACK
 	for i in range(record.drawn_cards.size() - 1, -1, -1):
 		var card: Card = record.drawn_cards[i]
-		card.move_to(starting_pile, Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.8))
-
-	if not record.drawn_cards.is_empty():
-		await record.drawn_cards[0].move_completed
+		card.move_to(starting_pile, config)
 
 	_apply_rules(deal_hand)
+
+	if not record.drawn_cards.is_empty():
+		await get_tree().create_timer(config.duration, false).timeout
 
 
 func _undo_recycle(record: MoveRecord) -> void:
 	var had_auto := _set_auto_update(deal_hand, false)
 
+	var config := Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.6)
+	config.face = Card.MoveFace.FRONT
 	for card in record.recycled_cards:
-		card.move_to(deal_hand, Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.6))
-		# Stock recycling turns every waste card face down. Restoring only the
-		# interactive top card hides the rest of the previously visible fan.
-		card.is_front_face = true
-
-	if not record.recycled_cards.is_empty():
-		await record.recycled_cards.back().move_completed
+		card.move_to(deal_hand, config)
 
 	_set_auto_update(deal_hand, had_auto)
 	_apply_rules(deal_hand)
+
+	if not record.recycled_cards.is_empty():
+		await get_tree().create_timer(config.duration, false).timeout
 
 #endregion
 

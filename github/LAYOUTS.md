@@ -2,11 +2,11 @@
 
 [Documentation](../README.md#documentation) · [First card tutorial](GETTING_STARTED.md) · [API reference](API.md)
 
-Use `CardLayout` for ordinary UI faces. Choose `CardViewportLayout` when shaders need a texture of the complete face, including its child Controls. Both support card resources and animation resources.
+Use `CardLayout` for card faces. The [viewport layout example](../examples/cards/viewport_layout) extends it for shaders that need a texture of the complete face, including its child Controls.
 
 ## Create a layout
 
-Layouts define how cards look. Open **Card Layouts** and click **New**. Choose **CardLayout** for direct UI rendering, or **CardViewportLayout** for an ordered stack of shaders applied to the entire composed face. The type picker also lists custom named subclasses in your project.
+Layouts define how cards look. Open **Card Layouts** and click **New**. Choose **CardLayout** or a custom named subclass from your project. Projects containing the viewport example can also choose **CardViewportLayout**.
 
 Direct layouts contain ordinary Controls. Viewport layouts put those Controls inside `SubViewport`. Both use `card_size` and the same resource and animation APIs.
 
@@ -33,7 +33,7 @@ func _update_display() -> void:
 ```
 
 
-To offer a reusable custom type in the creation dialog, give its script a `class_name` and extend either base (or another layout subclass). Use `@tool` for editor previews, and a constructor with no required arguments. The picker refreshes whenever you click **New**.
+To offer a reusable custom type in the creation dialog, give its script a `class_name` and extend `CardLayout` or a layout subclass. Use `@tool` for editor previews, and a constructor with no required arguments. The picker refreshes whenever you click **New**.
 
 ```gdscript
 @tool
@@ -47,7 +47,7 @@ func get_layout_template() -> PackedScene:
 
 Without an override, the type inherits its base's starter scene. The template root must be a `CardLayout`; the created scene receives your selected script, a new layout ID, and its tags.
 
-For viewport effects, add ShaderMaterials to the layout's **Shader Stack** and give
+To use the viewport example in another project, copy `examples/cards/viewport_layout` into the project at the same path. For viewport effects, add ShaderMaterials to the layout's **Shader Stack** and give
 each material a unique **Resource Name**, such as `Foil`. Entries run top to bottom.
 Access live materials, shaders, and uniforms by name or index:
 

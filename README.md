@@ -36,11 +36,12 @@ The addon does not require the examples. Copy example assets separately if you w
 | --- | --- |
 | `CardResource` | Your card's data and front/back layout IDs |
 | `CardLayout` | The Controls that display a face |
-| `CardViewportLayout` | A composed face with an ordered shader stack |
 | `Card` | A live card: input, dragging, flipping, and movement |
 | `CardHand`, `CardPile`, `CardSlot` | Containers that arrange and accept cards |
 | `ContainerShape` | Positions and rotations for a line, arc, grid, stack, or custom arrangement |
 | `CardDeck`, `CardDeckManager` | A deck definition and creation of its cards into a pile |
+
+The [viewport layout example](examples/cards/viewport_layout) shows how to compose a card face with an ordered shader stack.
 
 Keep game rules in your own controllers. Use the public transfer APIs so container membership and animations stay consistent.
 

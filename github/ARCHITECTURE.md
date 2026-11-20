@@ -36,10 +36,8 @@ extend `CardLayout`. Custom constructors must take no required arguments.
 ## Runtime boundaries
 
 - `CardResource`: game-defined card data and face IDs.
-- `CardLayout`: presentation and face animation. `CardViewportLayout` composes
-  child visuals and owns an ordered shader stack, per-card material instances,
-  capture resolution, and caching. It draws the final shader in the surrounding
-  canvas. Effect-specific behavior and game rules belong outside these types.
+- `CardLayout`: presentation and face animation. The [viewport layout example](../examples/cards/viewport_layout)
+  extends it with composition and shader effects.
 - `Card`: interaction and the public move/flip API.
 - `CardMotion`: transform tweens and cancellation. `Card` creates it on first use
   with `CardMotion.new()` and delegates movement to it. Tween state stays on the card.

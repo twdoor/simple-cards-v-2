@@ -539,10 +539,8 @@ func _populate_layout_types() -> void:
 		classes[str(entry.class)] = entry
 	var names: Array = classes.keys()
 	names.sort()
-	# Built-ins first, followed by project-defined descendants (including indirect ones).
+	# The base type comes first, followed by project-defined descendants.
 	names.erase("CardLayout")
-	names.erase("CardViewportLayout")
-	names.push_front("CardViewportLayout")
 	names.push_front("CardLayout")
 	for type_name in names:
 		var ancestor: String = type_name
@@ -577,8 +575,6 @@ func _on_layout_type_selected(index: int) -> void:
 	match type_name:
 		"CardLayout":
 			create_type_description.text = "Direct UI. A lightweight container for labels, artwork, and other Controls."
-		"CardViewportLayout":
-			create_type_description.text = "Viewport rendering with an ordered Shader Stack. Edit face visuals inside SubViewport."
 		_:
 			create_type_description.text = "Custom layout: %s" % _layout_types[index].path
 	_validate_create_dialog()

@@ -1,5 +1,7 @@
 extends Node
 
+const PreviewPile = preload("res://examples/balatro/preview_pile.gd")
+
 class RejectSlot extends CardSlot:
 	var reject: bool = false
 	func _check_conditions(_card: Card) -> bool:
@@ -28,16 +30,116 @@ func _card(pile: CardContainer) -> Card:
 
 func _run() -> void:
 	await _transfers()
+	await _transfer_faces()
+	await _preview_card_input()
 	await _interaction()
 	await _motion_and_navigation()
 	await _slots()
 	await _lifecycle_and_layouts()
 	await _undo()
+	await _solitaire_interrupted_undo()
 	await _solitaire_rejected_drop()
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty(): print("Core regression tests passed.")
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+func _transfer_faces() -> void:
+	var root := Node.new()
+	add_child(root)
+	var stock := _pile(root)
+	var manager := CardDeckManager.new()
+	manager.starting_pile = stock
+	manager.starting_face = Card.MoveFace.FRONT
+	manager.shuffle_on_setup = false
+	manager.deck = CardDeck.new()
+	manager.deck.cards = [StandardCardResource.new(), StandardCardResource.new()]
+	root.add_child(manager)
+	manager.setup()
+
+	var front := stock.peek_top()
+	var back := stock.get_card_at(0)
+	expect(front.is_front_face and back.is_front_face, "Deck setup should use the requested face.")
+
+	var hand := CardHand.new()
+	hand.shape = LineShape.new()
+	root.add_child(hand)
+	var config := Card.MoveConfig.new(0)
+	config.face = Card.MoveFace.BACK
+	var faces_at_entry: Array[bool] = []
+	hand.card_added.connect(func(card: Card, _index: int): faces_at_entry.append(card.is_front_face))
+	await stock.deal_to(hand, 1, config)
+	expect(faces_at_entry == [false], "A deal should set the requested face before card_added.")
+	expect(back.is_front_face, "A partial deal should leave the remaining stock face unchanged.")
+
+	config.face = Card.MoveFace.FRONT
+	await stock.deal_to(hand, 1, config)
+	await hand.move_all_to(stock, Card.MoveConfig.new(0))
+	expect(stock.cards == [front, back] and not front.is_front_face and back.is_front_face, "One pile should retain both incoming faces by default.")
+
+	var slot := RejectSlot.new()
+	root.add_child(slot)
+	slot.reject = true
+	config.face = Card.MoveFace.FRONT
+	front.move_to(slot, config)
+	expect(not front.is_front_face and front.get_parent() == stock, "Rejected moves should leave the original face intact.")
+	slot.reject = false
+	front.move_to(slot, config)
+	expect(slot.get_card() == front and front.is_front_face, "A direct move into a slot should use the requested face.")
+	front.flip()
+	expect(not front.is_front_face, "A card can still flip independently after the move.")
+	root.queue_free()
+	await get_tree().process_frame
+
+
+func _preview_card_input() -> void:
+	var pile := PreviewPile.new()
+	pile.size = Vector2(100, 120)
+	pile.show_cards = true
+	add_child(pile)
+	pile.card_move_duration = 0
+	var lower := _card(pile)
+	var top := _card(pile)
+
+	var clicks: Array[Card] = []
+	pile.clicked.connect(func(): clicks.append(pile.peek_top()))
+	await get_tree().process_frame
+	_click_pile()
+	expect(clicks == [top] and get_viewport().gui_get_focus_owner() == top, "The top card should receive the preview click and focus.")
+	expect(top.undraggable and lower.disabled, "Preview input should leave the top card fixed and lower cards disabled.")
+	var accept := InputEventAction.new()
+	accept.action = &"ui_accept"
+	accept.pressed = true
+	get_viewport().push_input(accept)
+	accept.pressed = false
+	get_viewport().push_input(accept)
+	expect(clicks == [top, top], "The focused card should open the preview with ui_accept.")
+	pile.click_enabled = false
+	_click_pile()
+	expect(clicks == [top, top], "Disabling preview input should disable the card button.")
+	var hand := CardHand.new()
+	hand.shape = LineShape.new()
+	add_child(hand)
+	hand.position.x = 200
+	top.move_to(hand, Card.MoveConfig.new(0))
+	expect(not top.undraggable and top.mouse_filter == Control.MOUSE_FILTER_STOP, "Moving a preview card to a hand should restore input.")
+	pile.click_enabled = true
+	_click_pile()
+	expect(clicks == [top, top, lower], "The newly exposed top card should receive the next preview click.")
+	pile.queue_free()
+	hand.queue_free()
+	await get_tree().process_frame
+
+
+func _click_pile() -> void:
+	var click := InputEventMouseButton.new()
+	click.position = Vector2(20, 20)
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	get_viewport().push_input(click, true)
+	click.pressed = false
+	get_viewport().push_input(click, true)
+
 
 func _transfers() -> void:
 	var root := Node.new()
@@ -165,9 +267,6 @@ func _undo() -> void:
 	add_child(root)
 	var source := _pile(root)
 	var target := _pile(root)
-	# Keep faces stable; this test exercises undo independently of pile presentation.
-	source.face_up = true
-	target.face_up = true
 	var a := _card(source)
 	var b := _card(source)
 	var undo := SolitaireUndo.new()
@@ -182,10 +281,12 @@ func _undo() -> void:
 	undo.record_draw([b, a])
 	await undo.undo()
 	expect(source.cards == [a, b] and target.is_empty(), "Draw undo failed to restore deck order.")
+	expect(not a.is_front_face and not b.is_front_face, "Undo draw should return face-down cards to stock.")
 	await source.deal_to(target, 2, Card.MoveConfig.new(0.0))
 	var order := target.get_cards()
-	await target.move_all_to(source, Card.MoveConfig.new(0.0))
-	for recycled_card in order: recycled_card.is_front_face = false
+	var recycle_config := Card.MoveConfig.new(0)
+	recycle_config.face = Card.MoveFace.BACK
+	await target.move_all_to(source, recycle_config)
 	undo.record_recycle(order)
 	await undo.undo()
 	expect(target.cards == order and source.is_empty(), "Recycle undo failed to restore waste order.")
@@ -286,6 +387,44 @@ func _motion_and_navigation() -> void:
 	a.kill_all_tweens()
 	expect(a._pos_tween == null and a._scale_tween == null and a._rotation_tween == null,
 		"Motion cancellation retained tween state")
+	root.queue_free()
+	await get_tree().process_frame
+
+
+func _solitaire_interrupted_undo() -> void:
+	var root := Node.new()
+	add_child(root)
+	var source := SolitaireHand.new()
+	var target := SolitaireHand.new()
+	for hand in [source, target]:
+		hand.hand_type = SolitaireHand.type.COLOR_MATCH
+		hand.shape = LineShape.new()
+		hand.auto_update = false
+		root.add_child(hand)
+
+	var hidden := _card(source)
+	hidden.is_front_face = false
+	var moved := _card(source)
+	var target_top := _card(target)
+	target_top.is_front_face = false
+	source.auto_update = true
+	moved.move_to(target, Card.MoveConfig.new(0))
+	target.auto_update = true
+	target.apply_rules()
+	expect(hidden.is_front_face, "Removing a tableau card should reveal the next card.")
+
+	var undo := SolitaireUndo.new()
+	root.add_child(undo)
+	undo.record_card_move([moved], source, 1, target, hidden)
+	undo.undo()
+	source.arrange(0)
+	await get_tree().create_timer(SolitaireUndo.UNDO_MOVE_DURATION + 0.05).timeout
+
+	expect(not undo._is_undoing and source.auto_update and target.auto_update,
+		"Rearranging during undo must not leave tableau rules suspended.")
+	expect(source.get_card_at(-1) == moved and moved.is_front_face and not hidden.is_front_face,
+		"Undo should restore the moved card and turn the previously revealed card face down.")
+	expect(target_top.is_front_face, "Undo should reveal the newly exposed target card.")
 	root.queue_free()
 	await get_tree().process_frame
 

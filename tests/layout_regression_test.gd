@@ -13,9 +13,13 @@ func _run() -> void:
 	_validation()
 	var panel = load("res://addons/simple_cards/editor/layout_panel.gd").new()
 	var tags: Array[String] = ["test"]
-	for type in ["card_layout", "card_viewport_layout"]:
+	var scripts := {
+		"card_layout": "res://addons/simple_cards/card/card_layout/card_layout.gd",
+		"card_viewport_layout": "res://examples/cards/viewport_layout/card_viewport_layout.gd",
+	}
+	for type in scripts:
 		var path := "res://tests/generated_%s.tscn" % type
-		var script := "res://addons/simple_cards/card/card_layout/%s.gd" % type
+		var script: String = scripts[type]
 		expect(panel._save_new_layout(script, path, "test_" + type, tags) == OK,
 			"Could not create " + type)
 		var scene := load(path) as PackedScene

@@ -302,25 +302,26 @@ metadata/_custom_type_script = "uid://bbi8i6vef3f6y"
 
 [node name="Draw" type="Panel" parent="MarginContainer" unique_id=874026808]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 112)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 8
+tooltip_text = "Click to preview this pile. Click again or press Escape to close."
 theme_override_styles/panel = SubResource("StyleBoxEmpty_tsvty")
 script = ExtResource("16_rmqmx")
 show_cards = true
 shape = SubResource("Resource_gmp31")
-cards_focusable = false
 metadata/_custom_type_script = "uid://d2l8uaoel5whd"
 
 [node name="Discard" type="Panel" parent="MarginContainer" unique_id=947549890]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 112)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 8
+tooltip_text = "Click to preview this pile. Click again or press Escape to close."
 theme_override_styles/panel = SubResource("StyleBoxEmpty_rmqmx")
 script = ExtResource("16_rmqmx")
 show_cards = true
-face_up = true
 shape = SubResource("Resource_rmqmx")
-cards_focusable = false
 metadata/_custom_type_script = "uid://d2l8uaoel5whd"

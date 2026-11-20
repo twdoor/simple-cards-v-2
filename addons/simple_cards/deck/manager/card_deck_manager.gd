@@ -28,6 +28,9 @@ signal card_created(card: Card, resource: CardResource)
 ## The pile to populate on setup. If [code]null[/code], a child CardPile is created automatically.
 @export var starting_pile: CardPile
 
+## Face of newly created cards. Defaults to face down.
+@export var starting_face: Card.MoveFace = Card.MoveFace.BACK
+
 ## If [code]true[/code], calls [method setup] automatically on ready.
 @export var auto_setup: bool = false
 
@@ -75,11 +78,13 @@ func setup(source_deck: CardDeck = deck, target_pile: CardPile = starting_pile) 
 
 	starting_pile.clear_and_free()
 
+	var config := Card.MoveConfig.new(0.0)
+	config.face = starting_face
 	for card_resource in deck.cards:
 		var card = _create_card(card_resource)
 		if network_spawn_cards and net and net.enabled and net.is_server_peer():
 			net.assign_card_id(card)
-		card.move_to(starting_pile, Card.MoveConfig.new(0))
+		card.move_to(starting_pile, config)
 		card_created.emit(card, card_resource)
 
 	if shuffle_on_setup:

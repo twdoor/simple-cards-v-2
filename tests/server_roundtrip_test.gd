@@ -103,9 +103,15 @@ func _run_client() -> void:
 	await get_tree().create_timer(0.1).timeout
 	_network._request_full_snapshot.rpc_id(1)
 	await get_tree().create_timer(0.1).timeout
-	var recovered := await _target.deal_to(_source, 1, Card.MoveConfig.new(0.0))
+	var deal_config := Card.MoveConfig.new(0.0)
+	deal_config.face = Card.MoveFace.FRONT
+	var recovered := await _target.deal_to(_source, 1, deal_config)
 	if recovered != 1:
 		push_error("Client failed to recover after timeout.")
+		get_tree().quit(1)
+		return
+	if not _source.peek_top() or not _source.peek_top().is_front_face:
+		push_error("Client snapshot lost the requested face when the card entered the pile.")
 		get_tree().quit(1)
 		return
 	# Recreate the client board and reconnect to an already-running server.

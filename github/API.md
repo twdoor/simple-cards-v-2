@@ -148,7 +148,10 @@ Inner class of `Card`. Bundles movement parameters into a reusable configuration
 | `index` | `int` | `-1` | Insertion index. `-1` appends to end. |
 | `stagger` | `float` | `0.0` | Delay between cards in bulk operations. |
 | `batch` | `bool` | `false` | Defer layout computation until all cards are placed. |
+| `face` | `Card.MoveFace` | `KEEP` | Keep the current face, or set `FRONT` or `BACK` on entry. |
 | `position_callable` | `Callable` | empty | Custom movement function. Signature: `(card: Card, target_pos: Vector2, duration: float) -> void`. When set, responsible for emitting `move_completed`. |
+
+The target checks acceptance against the card's current state. For an accepted card, the requested face is set before layout and `card_added`. `Card.flip()` independently toggles the current face.
 
 #### Constructor
 
@@ -337,13 +340,13 @@ func _focus_in() -> void:
 **Notes**:
 
 - Set `card_size` to change the face dimensions at runtime. The Card and its container update automatically. A zero size initializes from the scene size.
-- For shaders on the whole composed face, use `CardViewportLayout.shader_stack`. For direct layouts, assign materials to the individual visual Controls.
+- Assign materials to individual visual Controls, or use the viewport layout example for shaders that need the whole face.
 
 ---
 
 ### CardViewportLayout
 
-Composes Controls inside a child named `SubViewport`, then applies `shader_stack`
+The [viewport layout example](../examples/cards/viewport_layout) composes Controls inside a child named `SubViewport`, then applies `shader_stack`
 from top to bottom. Each entry is a `ShaderMaterial` receiving the previous result
 as `TEXTURE`. Empty entries and non-canvas shaders are skipped. The root remains a
 `Container`; card sizing, interaction, resource setup, and animations use the same
@@ -424,7 +427,7 @@ is off; `set_shader_parameter()` does this automatically. A uniform change on
 the final canvas shader needs no capture update. Parameter changes never refresh
 the source capture, so hover animation can run over cached face artwork.
 
-`get_layout_template()` returns the viewport starter scene. Custom named subclasses can override this method to supply a scene containing their required nodes and materials. Registered, concrete descendants of either layout base appear in **Card Layouts → New**; constructors must have no required arguments. Use `@tool` for live editor previews. Templates must have a `CardLayout` root, and the selected type's script is attached to the newly saved scene.
+`get_layout_template()` returns the viewport starter scene. Custom named subclasses can override this method to supply a scene containing their required nodes and materials. Registered, concrete descendants of `CardLayout` appear in **Card Layouts → New**; constructors must have no required arguments. Use `@tool` for live editor previews. Templates must have a `CardLayout` root, and the selected type's script is attached to the newly saved scene.
 
 ### <img src="assets/icon_card_animation.png"> CardAnimationResource
 
@@ -585,8 +588,9 @@ func _disconnect_card_signals(card: Card) -> void
 @onready var pile: CardPile = $DrawPile
 
 func deal():
-    # Deal 5 cards from pile to hand with stagger animation
-    await pile.deal_to(hand, 5, Card.MoveConfig.new(0.3, -1, 0.1))
+    var config = Card.MoveConfig.new(0.3, -1, 0.1)
+    config.face = Card.MoveFace.FRONT
+    await pile.deal_to(hand, 5, config)
 
 func discard(card: Card):
     # Move a single card
@@ -598,7 +602,9 @@ func discard_selected(selected: Array[Card]):
 
 func reshuffle():
     # Instant bulk move + shuffle
-    await discard.move_all_to(pile, Card.MoveConfig.new(0))
+    var config = Card.MoveConfig.new(0)
+    config.face = Card.MoveFace.BACK
+    await discard.move_all_to(pile, config)
     pile.shuffle()
 ```
 
@@ -714,7 +720,7 @@ stack.random_seed = 0                   # Change to choose another pattern
 
 Variation remains stable for each card instance when the stack rearranges, gains/loses cards, or changes order. New card instances receive new variation. Inspector changes update the stack immediately; disabling the group restores exact alignment.
 
-Cards arranged by `StackShape` are not focusable in any container — controller/keyboard input passes through to surrounding Controls. This makes it safe to place buttons (e.g. a "Draw" or "Discard" button) directly over a stack pile.
+`StackShape` leaves directional focus navigation to Godot. Use the container's `cards_focusable` setting to control whether cards can receive keyboard or controller focus.
 
 Features:
 
@@ -791,14 +797,13 @@ func _handle_clicked_card(card: Card) -> void:
 
 ### <img src="assets/icon_card_pile.png"> CardPile
 
-A card container for invisible holders or visual piles. Extends `CardContainer`. Cards in a pile are disabled and optionally hidden.
+A card container for invisible holders or visual piles. Extends `CardContainer`. Cards are disabled by default and can be hidden. The Balatro example enables its top card and uses that card's `card_clicked` signal for both draw and discard previews.
 
 #### Properties
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `show_cards` | `bool` | If `true`, card nodes are visible in the pile |
-| `face_up` | `bool` | Whether cards in this pile show their front face |
 
 *Inherits `shape`, `max_cards`, `card_move_duration`, `cards` from `CardContainer`.*
 
@@ -840,13 +845,17 @@ func _handle_shuffled_pile() -> void
 @onready var hand: CardHand = $Hand
 
 func deal():
-    await draw_pile.deal_to(hand, 5, Card.MoveConfig.new(0.3, -1, 0.1))
+    var config = Card.MoveConfig.new(0.3, -1, 0.1)
+    config.face = Card.MoveFace.FRONT
+    await draw_pile.deal_to(hand, 5, config)
 
 func discard(card: Card):
     card.move_to(discard_pile)
 
 func reshuffle():
-    await discard_pile.move_all_to(draw_pile, Card.MoveConfig.new(0))
+    var config = Card.MoveConfig.new(0)
+    config.face = Card.MoveFace.BACK
+    await discard_pile.move_all_to(draw_pile, config)
     draw_pile.shuffle()
 ```
 
@@ -1013,6 +1022,7 @@ The manager does **not** own or create piles — you add `CardPile` nodes in the
 | --- | --- | --- |
 | `deck` | `CardDeck` | The deck definition to use |
 | `starting_pile` | `CardPile` | The pile to populate on setup (auto-created if null) |
+| `starting_face` | `Card.MoveFace` | Face of newly created cards. Defaults to `BACK`. |
 | `auto_setup` | `bool` | If `true`, calls `setup()` on ready |
 | `shuffle_on_setup` | `bool` | If `true`, shuffles the starting pile after populating it |
 | `network_spawn_cards` | `bool` | **Experimental multiplayer.** If `true`, server-created cards receive opaque network IDs when an active card network manager is enabled |
@@ -1053,13 +1063,17 @@ func _ready():
     draw_starting_hand()
 
 func draw_starting_hand():
-    await draw_pile.deal_to(hand, 5, Card.MoveConfig.new(0.3, -1, 0.1))
+    var deal = Card.MoveConfig.new(0.3, -1, 0.1)
+    deal.face = Card.MoveFace.FRONT
+    await draw_pile.deal_to(hand, 5, deal)
 
 func discard_card(card: Card):
     card.move_to(discard_pile)
 
 func reshuffle():
-    await discard_pile.move_all_to(draw_pile, Card.MoveConfig.new(0))
+    var config = Card.MoveConfig.new(0)
+    config.face = Card.MoveFace.BACK
+    await discard_pile.move_all_to(draw_pile, config)
     draw_pile.shuffle()
 ```
 

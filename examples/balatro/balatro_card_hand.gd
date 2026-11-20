@@ -60,6 +60,3 @@ func clear_selected() -> void:
 		card.position_offset = Vector2.ZERO
 	selected.clear()
 	arrange()
-
-func _handle_card_added(card: Card, _index: int) -> void:
-	card.is_front_face = true

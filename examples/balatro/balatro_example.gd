@@ -184,24 +184,24 @@ func deal() -> void:
 
 	var pile_size: int = draw.get_card_count()
 	var stagger: float = stagger_delay if use_stagger_draw else 0.0
+	var deal_config := Card.MoveConfig.new(-1, -1, stagger)
+	deal_config.face = Card.MoveFace.FRONT
 
 	if pile_size >= to_deal:
-		await draw.deal_to(balatro_hand, to_deal, Card.MoveConfig.new(-1, -1, stagger))
+		await draw.deal_to(balatro_hand, to_deal, deal_config)
 	else:
 		var overflow := to_deal - pile_size
 		if pile_size > 0:
-			await draw.deal_to(balatro_hand, pile_size, Card.MoveConfig.new(-1, -1, stagger))
+			await draw.deal_to(balatro_hand, pile_size, deal_config)
 
-		await discard.move_all_to(draw, Card.MoveConfig.new(0))
+		var recycle_config := Card.MoveConfig.new(0)
+		recycle_config.face = Card.MoveFace.BACK
+		await discard.move_all_to(draw, recycle_config)
 		draw.shuffle()
 
 		var new_pile_size := draw.get_card_count()
 		if new_pile_size > 0:
-			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), Card.MoveConfig.new(-1, -1, stagger))
-
-	for card in balatro_hand.cards:
-		if !card.is_front_face:
-			card.flip()
+			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), deal_config)
 
 	draw_finished.emit()
 
@@ -275,8 +275,6 @@ func _set_interaction_enabled(enabled: bool) -> void:
 #region Preview Functions
 
 func _on_pile_clicked(pile: PreviewPile) -> void:
-	if not pile.click_enabled:
-		return
 	if preview_visible and current_preview_pile == pile:
 		_close_preview()
 		return

@@ -23,9 +23,6 @@ signal pile_shuffled()
 		show_cards = value
 		_update_visibility()
 
-## Whether cards in this pile should show their front face.
-@export var face_up: bool = false
-
 #endregion
 
 
@@ -43,7 +40,6 @@ func _container_ready() -> void:
 
 
 func _apply_card_state(card: Card) -> void:
-	card.is_front_face = face_up
 	card.visible = show_cards
 	card.disabled = true
 	card.rotation = 0

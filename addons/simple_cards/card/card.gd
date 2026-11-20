@@ -231,6 +231,9 @@ func _drag(delta: float) -> void:
 
 #region Movement
 
+## Face to use when a card moves into a container.
+enum MoveFace { KEEP, FRONT, BACK }
+
 ## Configuration object for [method move_to] and bulk move operations.
 ## Bundles movement parameters into a single reusable object.
 ## [br][br]
@@ -246,6 +249,8 @@ class MoveConfig:
 	var stagger: float = 0.0
 	## If [code]true[/code], defers layout computation until all cards are placed.
 	var batch: bool = false
+	## Face applied on entry. By default, the card keeps its current face.
+	var face: MoveFace = MoveFace.KEEP
 	## Custom movement callable. Signature: [code](card: Card, target_pos: Vector2, duration: float) -> void[/code].
 	var position_callable: Callable
 
@@ -279,7 +284,11 @@ func _move_to_local(target: CardContainer, config: MoveConfig = null) -> void:
 
 	var from_center := get_global_transform() * pivot_offset
 
+	# Newly created cards should load the intended face during _ready().
+	if not is_inside_tree():
+		_apply_move_face(config.face)
 	_reparent_to(target)
+	_apply_move_face(config.face)
 	target._register_card(self, config.index)
 	kill_all_tweens()
 	global_position = from_center - get_global_transform().basis_xform(pivot_offset)
@@ -304,6 +313,14 @@ func _move_to_local(target: CardContainer, config: MoveConfig = null) -> void:
 		rotation_degrees = target_rot
 	target._update_card_layer_order()
 	_queue_interaction_state_sync()
+
+
+func _apply_move_face(face: MoveFace) -> void:
+	match face:
+		MoveFace.FRONT:
+			is_front_face = true
+		MoveFace.BACK:
+			is_front_face = false
 
 
 ## Applies movement using the config's position_callable or the default tween.

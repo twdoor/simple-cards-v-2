@@ -1,6 +1,5 @@
 ## Base container for a card face, rendered directly in the surrounding canvas.
-## Add Controls as children to build the face. Use [CardViewportLayout] when a
-## shader needs a texture containing the entire face.
+## Add Controls as children to build the face.
 @tool
 @icon("uid://dfeet1bp3au3l")
 class_name CardLayout extends Container

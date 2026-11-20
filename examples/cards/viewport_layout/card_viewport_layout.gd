@@ -44,7 +44,7 @@ enum ShaderAlphaMode { STRAIGHT, PREMULTIPLIED }
 		live_effects = value
 		_request_effects_render()
 
-const STRAIGHT_ALPHA_SHADER = preload("res://addons/simple_cards/card/card_layout/straight_alpha.gdshader")
+const STRAIGHT_ALPHA_SHADER = preload("res://examples/cards/viewport_layout/straight_alpha.gdshader")
 
 var _templates: Array[ShaderMaterial] = []
 var _materials: Array[ShaderMaterial] = []
@@ -422,4 +422,4 @@ func _get_configuration_warnings() -> PackedStringArray:
 
 
 func get_layout_template() -> PackedScene:
-	return load("res://addons/simple_cards/card/card_layout/viewport_card_layout.tscn")
+	return load("res://examples/cards/viewport_layout/viewport_card_layout.tscn")

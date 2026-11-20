@@ -57,13 +57,17 @@ func _on_draw_clicked(_card: Card) -> void:
 		draw_card.disabled = true
 		var hand_cards: Array[Card] = deal_hand.cards.duplicate()
 		hand_cards.reverse()
-		await deal_hand.move_cards_to(hand_cards, deck_manager.starting_pile, Card.MoveConfig.new(.1, -1, .02))
+		var recycle_config := Card.MoveConfig.new(.1, -1, .02)
+		recycle_config.face = Card.MoveFace.BACK
+		await deal_hand.move_cards_to(hand_cards, deck_manager.starting_pile, recycle_config)
 		draw_card.disabled = false
 		undo_manager.record_recycle(original_order)
 		return
 
 	var pre_deal_count: int = deal_hand.cards.size()
-	deck_manager.starting_pile.deal_to(deal_hand, deal_hand_num)
+	var draw_config := Card.MoveConfig.new()
+	draw_config.face = Card.MoveFace.FRONT
+	deck_manager.starting_pile.deal_to(deal_hand, deal_hand_num, draw_config)
 	var drawn: Array[Card] = deal_hand.cards.slice(pre_deal_count)
 	undo_manager.record_draw(drawn)
 

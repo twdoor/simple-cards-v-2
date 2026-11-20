@@ -177,9 +177,13 @@ func _test_peer_to_peer_return_values() -> void:
 	await get_tree().process_frame
 
 	scene.get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
-	var dealt := await source.deal_to(target, 2, Card.MoveConfig.new(0.0))
+	var deal_config := Card.MoveConfig.new(0.0)
+	deal_config.face = Card.MoveFace.FRONT
+	var dealt := await source.deal_to(target, 2, deal_config)
 	_expect(dealt == 2, "Routed deal_to() did not return the authoritative moved count.")
 	_expect(target.get_card_count() == 2, "Routed deal_to() did not apply the move.")
+	for card in target.cards:
+		_expect(card.is_front_face, "Routed deal_to() should apply the requested face.")
 
 	var swapped := await slot_a.swap_with(slot_b)
 	_expect(swapped, "Routed swap_with() did not return the authoritative success value.")

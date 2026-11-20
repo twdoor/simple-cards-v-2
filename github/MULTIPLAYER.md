@@ -200,8 +200,10 @@ func start_match() -> void:
     deck_manager.setup(deck, draw_pile)
 
     draw_pile.shuffle()
-    await draw_pile.deal_to(player_1_hand, 5, Card.MoveConfig.new(0.2, -1, 0.03))
-    await draw_pile.deal_to(player_2_hand, 5, Card.MoveConfig.new(0.2, -1, 0.03))
+    var config := Card.MoveConfig.new(0.2, -1, 0.03)
+    config.face = Card.MoveFace.FRONT
+    await draw_pile.deal_to(player_1_hand, 5, config)
+    await draw_pile.deal_to(player_2_hand, 5, config)
 ```
 
 Runtime card IDs are opaque session IDs. Do not use deck index, suit, value, or resource path as hidden-card identity.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Version 2.15
+
+### Changes
+
+- **Deck Setup**. `CardDeckManager.starting_face` sets the face of newly created cards and defaults to face down.
+- **Pile Previews**. In the Balatro example, clicking the top card of the draw or discard pile opens its preview.
+- **Solitaire Undo**. Tableau cards reveal correctly when a layout update interrupts an undo animation.
+
+### Breaking Changes
+
+- **Viewport Layout**. `CardViewportLayout`, its starter scene, and the alpha conversion shader moved to `examples/cards/viewport_layout`. Copy that folder into projects that use viewport layouts and update references to the old resource paths. The editor discovers the class like any other `CardLayout` subclass.
+- **Card Faces During Transfers**. Removed `CardPile.face_up`. Cards keep their current face when transferred to any container. Set `Card.MoveConfig.face` to `Card.MoveFace.FRONT` or `Card.MoveFace.BACK` when a deal or transfer should change the face.
+
 ## Version 2.14
 
 ### Changes

@@ -424,10 +424,12 @@ func _build_command(
 	var duration := default_move_duration
 	var target_index := -1
 	var batch := false
+	var face := Card.MoveFace.KEEP
 	if config:
 		duration = config.duration
 		target_index = config.index
 		batch = config.batch
+		face = config.face
 
 	return {
 		"type": type,
@@ -439,6 +441,7 @@ func _build_command(
 		"target_index": target_index,
 		"duration": duration,
 		"batch": batch,
+		"face": face,
 		"metadata": {},
 	}
 
@@ -526,6 +529,7 @@ func _apply_command_local(command: Dictionary) -> Variant:
 				if not card:
 					continue
 				var move_config := Card.MoveConfig.new(config.duration, index, 0.0, config.batch)
+				move_config.face = config.face
 				card._move_to_local(target, move_config)
 				if target.cards.has(card):
 					moved += 1
@@ -835,6 +839,9 @@ func _get_move_config_from_command(command: Dictionary) -> Card.MoveConfig:
 	config.duration = float(command.get("duration", default_move_duration))
 	config.index = int(command.get("target_index", -1))
 	config.batch = bool(command.get("batch", false))
+	var face: Variant = command.get("face", Card.MoveFace.KEEP)
+	if face is int and Card.MoveFace.values().has(face):
+		config.face = face as Card.MoveFace
 	return config
 
 
