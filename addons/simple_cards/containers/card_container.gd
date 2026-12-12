@@ -66,20 +66,6 @@ signal container_full()
 
 ## Idle animation looped on all cards while in this container (e.g. bobbing).
 @export var idle_animation: CardAnimationResource
-@export_group("Multiplayer (Experimental)")
-## Stable ID used by [CardNetworkManager]. Empty IDs are assigned from the scene path.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var network_id: StringName = &""
-## Peer allowed to command this container. [code]0[/code] means shared/public.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var network_owner_peer_id: int = 0
-## Controls which peers receive card identity/data for cards in this container.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export_enum("PUBLIC", "OWNER_ONLY", "FACE_UP_PUBLIC", "HIDDEN") var network_visibility_policy: int = 0
-## If [code]false[/code], non-server peers cannot command this container.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var allow_remote_commands: bool = false
-
 @export_group("Preview")
 ## Editor-only shape preview toggle.
 @export_custom(PROPERTY_HINT_GROUP_ENABLE, "Preview") var preview_enabled: bool = false:
@@ -121,12 +107,8 @@ var _card_positions: Array[Vector2] = []
 var _card_rotations: Array[float] = []
 ## Guard flag — when [code]true[/code], [method _on_child_exiting] skips auto-cleanup.
 var _suppress_auto_remove: bool = false
-## When [code]true[/code], [method _register_card] skips layout computation.
-## Used by bulk operations to defer layout to one call at the end.
-var _batch_mode: bool = false
 var _idle_restart_gen: int = 0
 var _editor_preview: RefCounted
-var _snapshot: RefCounted
 var _focus_navigation: ContainerFocusNavigation
 
 
@@ -144,9 +126,6 @@ func _ready() -> void:
 		_get_editor_preview()._preview_card_size = _get_editor_preview()._editor_get_layout_card_size(preview_layout_name)
 		_queue_preview_layout_update()
 		return
-	var net = _get_network_manager()
-	if net and net.enabled:
-		net.register_container(self)
 	child_exiting_tree.connect(_on_child_exiting)
 	_container_ready()
 	if idle_animation and not cards.is_empty():
@@ -158,9 +137,6 @@ func _exit_tree() -> void:
 		_editor_preview._clear_preview_visual_cards()
 	if Engine.is_editor_hint(): return
 	_stop_idle()
-	var net = CardGlobal.get_network_manager()
-	if net:
-		net.unregister_container(self)
 
 
 func _notification(what: int) -> void:
@@ -233,22 +209,67 @@ func can_accept_card(card: Card) -> bool:
 	return _check_conditions(card)
 
 
+## Checks whether the entire group can be appended in the supplied order.
+func can_accept_group(group: Array[Card]) -> bool:
+	if group.is_empty() or (max_cards >= 0 and cards.size() + group.size() > max_cards):
+		return false
+	var seen: Dictionary[Card, bool] = {}
+	for card in group:
+		if not is_instance_valid(card) or seen.has(card) or has_card(card):
+			return false
+		seen[card] = true
+	return _check_group_conditions(group)
+
+
+## Appends a group as one local move. Rejection leaves both containers unchanged.
+func move_group_to(group: Array[Card], target: CardContainer) -> bool:
+	if not is_instance_valid(target) or target == self:
+		return false
+
+	var moved: Array[Card] = group.duplicate()
+	var source_indices: Array[int] = []
+	for card in moved:
+		var index := get_card_index(card)
+		if index < 0 or index in source_indices or card.get_parent() != self:
+			return false
+		source_indices.append(index)
+
+	if not target.can_accept_group(moved):
+		return false
+
+	var target_start := target.get_card_count()
+	for card in moved:
+		_stop_card_idle(card)
+		_raw_unregister(card)
+		card._reparent_to(target)
+		target._raw_register(card)
+
+	arrange()
+	target.arrange()
+	for i in moved.size():
+		var card: Card = moved[i]
+		_handle_card_removed(card, source_indices[i])
+		card_removed.emit(card, source_indices[i])
+		target._handle_card_added(card, target_start + i)
+		target.card_added.emit(card, target_start + i)
+	if is_empty():
+		container_empty.emit()
+		_handle_container_empty()
+	if target.is_full():
+		target.container_full.emit()
+		target._handle_container_full()
+	target._schedule_idle_restart(target.card_move_duration)
+	return true
+
+
 ## Registers a card in internal state. Does NOT reparent or animate the card.
 ## [br]Computes layout and settles existing cards (unless in batch mode).
-func _register_card(card: Card, index: int = -1) -> void:
-	var net = _get_network_manager()
-	if net and net.enabled:
-		net.register_card(card)
+func _register_card(card: Card, index: int = -1, defer_layout: bool = false) -> void:
 	if index < 0 or index > cards.size():
-		cards.append(card)
-		index = cards.size() - 1
-	else:
-		cards.insert(index, card)
+		index = cards.size()
+	_raw_register(card, index)
 
-	_connect_card_signals(card)
-	_apply_card_state(card)
-
-	if not _batch_mode:
+	if not defer_layout:
 		_compute_layout()
 
 		for c in cards:
@@ -272,9 +293,7 @@ func _unregister_card(card: Card) -> void:
 
 	_stop_card_idle(card)
 
-	cards.remove_at(index)
-	_disconnect_card_signals(card)
-	_restore_card_state(card)
+	_raw_unregister(card)
 	_compute_layout()
 
 	for c in cards:
@@ -290,9 +309,6 @@ func _unregister_card(card: Card) -> void:
 ## Registers a card without triggering layout or signals.
 ## Used for atomic multi-card operations like swaps.
 func _raw_register(card: Card, index: int = -1) -> void:
-	var net = _get_network_manager()
-	if net and net.enabled:
-		net.register_card(card)
 	if index < 0 or index > cards.size():
 		cards.append(card)
 	else:
@@ -372,24 +388,9 @@ func arrange(duration: float = -1) -> void:
 
 
 ## Tweens a single card to its layout position. Rotation is set directly.
-## If the card has a stored [code]_move_origin[/code] (from a batch move),
-## restores the card's global position to that origin before tweening.
 func _settle_card(card: Card, duration: float) -> void:
-	if card._move_origin != Vector2.INF:
-		card.global_position = card._move_origin
-		card._move_origin = Vector2.INF
-
-	var target_pos = get_card_target_position(card)
-	var config: Card.MoveConfig = card._move_config
-	card._move_config = null
-
-	if config and config.position_callable.is_valid():
-		card._queue_interaction_state_sync_on_move_completed()
-		config.position_callable.call(card, target_pos, duration)
-	else:
-		card.tween_to_container_position(self, target_pos, duration)
-
 	card.rotation_degrees = get_card_target_rotation(card)
+	card._get_motion().apply_container_position(self, get_card_target_position(card), duration, true)
 
 #endregion
 
@@ -461,137 +462,72 @@ func _finish_idle_restart(gen: int) -> void:
 
 #region Bulk Operations
 
-## Moves the top [param count] cards to [param target].
+## Takes the top [param count] cards at the start of the deal and moves them to [param target].
+## Stops if a selected card is no longer in this container or the target rejects it.
 ## Returns how many were moved.
 ## [br][br]
-## If [member Card.MoveConfig.batch] is [code]true[/code] (or [member Card.MoveConfig.duration]
-## is [code]0[/code]), layout computation is deferred until all cards are placed.
-func deal_to(target: CardContainer, count: int, config: Card.MoveConfig = null) -> int:
-	var net = _get_network_manager()
-	if net and net.should_route_container_command(self, target):
-		return await net.request_deal(self, target, count, config)
-	var broadcast_after: bool = net and net.should_broadcast_local_action()
-	var animation_duration := config.duration if config else -1.0
-	if broadcast_after:
-		net.begin_suppressed_routing()
-	var dealt := await _deal_to_local(target, count, config)
-	if broadcast_after:
-		net.end_suppressed_routing()
-		net.bump_revision_and_broadcast(animation_duration)
-	return dealt
-
-
-## Local implementation for [method deal_to].
-func _deal_to_local(target: CardContainer, count: int, config: Card.MoveConfig = null) -> int:
-	if !config: config = Card.MoveConfig.new()
-	var use_batch = config.batch or config.duration == 0
-	if use_batch:
-		target._batch_mode = true
-
-	var dealt: int = 0
-	for i in count:
-		if cards.is_empty(): break
-		var card = cards.back()
-		if !target.can_accept_card(card): break
-		card.move_to(target, config)
-		dealt += 1
-		if config.stagger > 0.0 and i < count - 1:
-			await get_tree().create_timer(config.stagger).timeout
-
-	if use_batch and dealt > 0:
-		target._batch_mode = false
-		var settle_dur: float = config.duration if config.duration >= 0.0 else target.card_move_duration
-		target.arrange(settle_dur)
-		target._schedule_idle_restart(settle_dur)
-	elif use_batch:
-		target._batch_mode = false
-
-	return dealt
+## Without a stagger delay, batching or a zero duration defers layout until all cards are placed.
+func deal_to(target: CardContainer, count: int, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
+	if count <= 0 or cards.is_empty():
+		return 0
+	var to_deal := cards.slice(-mini(count, cards.size()))
+	to_deal.reverse()
+	return (await _transfer_cards_to(to_deal, target, config, stagger, batch, true)).size()
 
 
 ## Moves specific cards to [param target].
 ## Returns how many were moved.
 ## [br][br]
-## If [member Card.MoveConfig.batch] is [code]true[/code] (or [member Card.MoveConfig.duration]
-## is [code]0[/code]), layout computation is deferred until all cards are placed.
-func move_cards_to(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null) -> int:
-	var net = _get_network_manager()
-	if net and net.should_route_container_command(self, target):
-		return await net.request_move_cards(card_array, self, target, config)
-	var broadcast_after: bool = net and net.should_broadcast_local_action()
-	var animation_duration := config.duration if config else -1.0
-	if broadcast_after:
-		net.begin_suppressed_routing()
-	var moved := await _move_cards_to_local(card_array, target, config)
-	if broadcast_after:
-		net.end_suppressed_routing()
-		net.bump_revision_and_broadcast(animation_duration)
+## Without a stagger delay, batching or a zero duration defers layout until all cards are placed.
+func move_cards_to(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
+	return (await _transfer_cards_to(card_array.duplicate(), target, config, stagger, batch, false)).size()
+
+
+## Commits moves in order and returns the cards that were accepted.
+func _transfer_cards_to(
+	candidates: Array[Card], target: CardContainer, config: Card.MoveConfig,
+	stagger: float, batch: bool, stop_on_rejection: bool
+) -> Array[Card]:
+	var moved: Array[Card] = []
+	if not is_instance_valid(target) or target == self:
+		return moved
+	if not config:
+		config = Card.MoveConfig.new()
+	var defer_layout := stagger <= 0.0 and (batch or config.duration == 0.0)
+
+	for i in candidates.size():
+		var card := candidates[i]
+		if not is_instance_valid(target):
+			break
+		if not is_instance_valid(card) or not has_card(card) or not card._move_to(target, config, defer_layout):
+			if stop_on_rejection:
+				break
+			continue
+		moved.append(card)
+		if stagger > 0.0 and i + 1 < candidates.size():
+			await get_tree().create_timer(stagger).timeout
+
+	if defer_layout and not moved.is_empty() and is_instance_valid(target):
+		target._finish_batch_transfer(config.duration)
 	return moved
 
 
-## Local implementation for [method move_cards_to].
-func _move_cards_to_local(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null) -> int:
-	if !config: config = Card.MoveConfig.new()
-	var use_batch = config.batch or config.duration == 0
-	if use_batch:
-		target._batch_mode = true
-
-	var moved: int = 0
-	var to_move = card_array.duplicate()
-	for i in to_move.size():
-		var card = to_move[i]
-		if !cards.has(card): continue
-		if !target.can_accept_card(card): continue
-		card.move_to(target, config)
-		moved += 1
-		if config.stagger > 0.0 and i < to_move.size() - 1:
-			await get_tree().create_timer(config.stagger).timeout
-
-	if use_batch and moved > 0:
-		target._batch_mode = false
-		var settle_dur: float = config.duration if config.duration >= 0.0 else target.card_move_duration
-		target.arrange(settle_dur)
-		target._schedule_idle_restart(settle_dur)
-	elif use_batch:
-		target._batch_mode = false
-
-	return moved
+func _finish_batch_transfer(duration: float) -> void:
+	var settle_duration := duration if duration >= 0.0 else card_move_duration
+	arrange(settle_duration)
+	_schedule_idle_restart(settle_duration)
 
 
 ## Moves all cards to [param target].
 ## Returns how many were moved.
-func move_all_to(target: CardContainer, config: Card.MoveConfig = null) -> int:
-	return await move_cards_to(cards.duplicate(), target, config)
+func move_all_to(target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
+	return await move_cards_to(cards.duplicate(), target, config, stagger, batch)
 
 
 ## Sorts cards using a custom comparison and re-arranges.
 func sort_cards(compare_func: Callable) -> void:
-	var net = _get_network_manager()
-	if net and net.should_route_container_order(self):
-		_sort_cards_local(compare_func)
-		net.request_set_container_order(self)
-		return
-	_sort_cards_local(compare_func)
-	if net and net.should_broadcast_local_action():
-		net.bump_revision_and_broadcast(-1.0)
-
-
-## Local implementation for [method sort_cards].
-func _sort_cards_local(compare_func: Callable) -> void:
 	cards.sort_custom(compare_func)
 	arrange()
-
-
-## Returns the current card order as network IDs.
-## @experimental: Multiplayer support may change before it is considered stable.
-func get_network_card_order() -> PackedStringArray:
-	return _get_snapshot().get_network_card_order(self)
-
-
-## Applies an authoritative card order by network ID.
-## @experimental: Multiplayer support may change before it is considered stable.
-func apply_network_card_order(card_ids: PackedStringArray, duration: float = 0.0) -> void:
-	_get_snapshot().apply_network_card_order(self, card_ids, duration)
 
 
 #endregion
@@ -601,13 +537,10 @@ func apply_network_card_order(card_ids: PackedStringArray, duration: float = 0.0
 
 ## Removes all cards and frees them.
 func clear_and_free() -> void:
-	var net = _get_network_manager()
 	_stop_idle()
 	_suppress_auto_remove = true
 	for card in cards:
 		_disconnect_card_signals(card)
-		if net:
-			net.unregister_card(card)
 		card.queue_free()
 	cards.clear()
 	_card_positions.clear()
@@ -616,8 +549,6 @@ func clear_and_free() -> void:
 	update_minimum_size()
 	container_empty.emit()
 	_handle_container_empty()
-	if net and net.should_broadcast_local_action():
-		net.bump_revision_and_broadcast()
 
 #endregion
 
@@ -652,6 +583,13 @@ func _restore_card_state(card: Card) -> void: pass
 ## Override to add custom acceptance rules. Called by [method can_accept_card].
 func _check_conditions(card: Card) -> bool: return true
 
+## Override to check placement rules that depend on the order of incoming cards.
+func _check_group_conditions(group: Array[Card]) -> bool:
+	for card in group:
+		if not can_accept_card(card):
+			return false
+	return true
+
 ## Override to connect custom signals when a card is registered.
 func _connect_card_signals(card: Card) -> void: pass
 
@@ -676,12 +614,6 @@ func _on_shape_changed() -> void:
 		return
 	if !cards.is_empty():
 		arrange()
-
-
-func _get_network_manager() -> CardNetworkManager:
-	if Engine.is_editor_hint() or not is_inside_tree():
-		return null
-	return CardGlobal.get_network_manager()
 
 
 func _queue_preview_layout_update() -> void:
@@ -776,13 +708,6 @@ func _draw() -> void:
 func _enter_tree() -> void:
 	if Engine.is_editor_hint() and is_node_ready():
 		_queue_preview_layout_update()
-
-
-func _get_snapshot() -> RefCounted:
-	# Lazy loading avoids a circular preload graph through the core node types.
-	if not _snapshot:
-		_snapshot = load("res://addons/simple_cards/network/container_snapshot.gd").new()
-	return _snapshot
 
 
 func _get_focus_navigation() -> ContainerFocusNavigation:

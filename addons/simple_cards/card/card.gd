@@ -22,7 +22,7 @@ signal card_unfocused()
 signal layout_changed(layout_name: StringName)
 ## Emitted when [member card_data] is set.
 signal card_data_changed(new_data: CardResource)
-## Emitted when [method move_to] finishes (after tween completes or instant snap).
+## Emitted once when the card arrives, including instant moves.
 signal move_completed(card: Card)
 
 ## Default card size used for editor preview when no layout is loaded.
@@ -50,47 +50,33 @@ var _cursor_down_pos: Vector2
 var _last_pos: Vector2
 var _dragging_offset: Vector2 = Vector2.ZERO
 var _released: bool = true
+var _dragged_during_press: bool = false
 var _interaction_sync_queued: bool = false
 
 ## Used to add custom offsets in containers (e.g. selected bump in a hand).
 var position_offset: Vector2 = Vector2.ZERO
 ## Used to add custom rotation offsets in containers.
 var rotation_offset: float = 0
-## Stored origin global position for batch moves. Reset after tween starts.
-var _move_origin: Vector2 = Vector2.INF
-## Stored MoveConfig for batch moves. Reset after settle.
-var _move_config: MoveConfig
-
-var _scale_tween: Tween
-var _rotation_tween: Tween
-var _pos_tween: Tween
 var _layout_switching: bool = false
 var _pending_layout_switch: bool = false
 
 ## If true, disables drag function.
 @export var undraggable: bool = false
-@export_group("Multiplayer (Experimental)")
-## Stable ID used by [CardNetworkManager]. Empty scene-card IDs are derived from
-## the node path; runtime cards receive opaque session IDs.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var network_id: StringName = &""
-## Peer allowed to command this card. [code]0[/code] means no card-specific owner.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var network_owner_peer_id: int = 0
-@export_group("")
+
+## Stable instance ID for snapshots. A game can assign its own before first use.
+var card_id: StringName:
+	get:
+		if card_id.is_empty():
+			card_id = Crypto.new().generate_random_bytes(16).hex_encode()
+		return card_id
 
 ## Holds the reference to the card resource.
 @export var card_data: CardResource:
 	set(value):
 		card_data = value
-		if _snapshot:
-			_snapshot.reset_resource(value)
 		if _layout:
 			_layout.card_resource = value
 		card_data_changed.emit(value)
-		var net = _get_network_manager()
-		if net and net.enabled and value:
-			net.register_resource(value)
 		if Engine.is_editor_hint() and is_node_ready():
 			_editor_setup_layout()
 
@@ -117,7 +103,6 @@ var layout_name: StringName = &"":
 ## Resolved layout ID currently displayed after fallback rules are applied.
 var current_layout_name: StringName = &""
 var _local_face_override: int = -1
-var _snapshot: RefCounted
 var _motion: CardMotion
 
 ## If true uses front_layout else uses back_layout.
@@ -160,6 +145,7 @@ func _ready() -> void:
 
 	button_down.connect(_on_button_down)
 	button_up.connect(_on_button_up)
+	pressed.connect(_on_pressed)
 	focus_entered.connect(_on_focus_entered)
 	focus_exited.connect(_on_focus_exited)
 	mouse_entered.connect(_on_mouse_entered)
@@ -171,11 +157,7 @@ func _ready() -> void:
 		back_layout_name = card_data.back_layout_name
 
 	_setup_layout(true)
-	set_card_size()
 	set_process(false)
-	var net = _get_network_manager()
-	if net and net.enabled:
-		net.register_card(self)
 	_card_ready()
 
 
@@ -201,16 +183,22 @@ func _editor_create_layout(layout_id: StringName) -> CardLayout:
 #endregion
 
 
-func set_card_size():
-	if !_layout: return
-	var new_size = Vector2(_layout.card_size) if _layout.card_size != Vector2i.ZERO else _layout.size
-	if size != new_size:
-		size = new_size
-		custom_minimum_size = size
-
+func set_card_size() -> void:
+	if not _layout: return
+	var new_size := Vector2(_layout.card_size) if _layout.card_size != Vector2i.ZERO else _layout.size
+	var changed := size != new_size or custom_minimum_size != new_size
+	# Lower the old minimum before shrinking the button, or Godot clamps its size.
+	custom_minimum_size = new_size
+	size = new_size
 	self_modulate.a = 0
 	center_pos = size / 2.0
 	pivot_offset = center_pos
+
+	if changed and not Engine.is_editor_hint():
+		var parent := get_parent() as CardContainer
+		if parent and parent.has_card(self):
+			parent.arrange()
+		_queue_interaction_state_sync()
 
 
 func _process(delta: float) -> void:
@@ -238,48 +226,39 @@ enum MoveFace { KEEP, FRONT, BACK }
 ## Bundles movement parameters into a single reusable object.
 ## [br][br]
 ## [b]position_callable[/b]: Override the default tween-based movement.
-## Signature: [code](card: Card, target_pos: Vector2, duration: float) -> void[/code].
+## Signature: [code](card: Card, target_pos: Vector2, duration: float) -> Tween[/code].
 class MoveConfig:
 	## Tween duration. [code]-1[/code] uses the target container's default.
 	## [code]0[/code] snaps instantly.
 	var duration: float = -1
 	## Insertion index. [code]-1[/code] appends to end.
 	var index: int = -1
-	## Delay between each card in bulk operations.
-	var stagger: float = 0.0
-	## If [code]true[/code], defers layout computation until all cards are placed.
-	var batch: bool = false
 	## Face applied on entry. By default, the card keeps its current face.
 	var face: MoveFace = MoveFace.KEEP
-	## Custom movement callable. Signature: [code](card: Card, target_pos: Vector2, duration: float) -> void[/code].
+	## Return the movement tween or [code]null[/code] for a snap. Rearrangement
+	## can call this again with a new destination while the move is active.
+	## Signature: [code](card: Card, target_pos: Vector2, duration: float) -> Tween[/code].
 	var position_callable: Callable
 
-	func _init(p_duration: float = -1, p_index: int = -1, p_stagger: float = 0.0, p_batch: bool = false) -> void:
+	func _init(p_duration: float = -1, p_index: int = -1) -> void:
 		duration = p_duration
 		index = p_index
-		stagger = p_stagger
-		batch = p_batch
 
 
-## Moves this card into a [CardContainer]. Handles reparenting, registration,
-## and animation in one call.
-func move_to(target: CardContainer, config: MoveConfig = null) -> void:
-	var net = _get_network_manager()
-	if net and net.should_route_move(self, target):
-		net.request_move(self, target, config)
-		return
-
-	_move_to_local(target, config)
-	if net and net.should_broadcast_local_action():
-		var animation_duration := config.duration if config else -1.0
-		net.bump_revision_and_broadcast(animation_duration)
+## Transfers immediately. Await to get [code]true[/code] on arrival or
+## [code]false[/code] on rejection, cancellation or replacement by another move.
+func move_to(target: CardContainer, config: MoveConfig = null) -> bool:
+	var move := _move_to(target, config)
+	if not move:
+		return false
+	if not move.done:
+		await move.finished
+	return move.arrived
 
 
-## Local implementation for [method move_to]. Called directly by the active card network manager when applying
-## authoritative state so routing does not recurse.
-func _move_to_local(target: CardContainer, config: MoveConfig = null) -> void:
-	if !target: return
-	if !target.can_accept_card(self): return
+func _move_to(target: CardContainer, config: MoveConfig, defer_layout: bool = false) -> CardMotion.Move:
+	if _is_dragging_stack() or not is_instance_valid(target) or not target.can_accept_card(self):
+		return null
 	if !config: config = MoveConfig.new()
 
 	var from_center := get_global_transform() * pivot_offset
@@ -289,30 +268,29 @@ func _move_to_local(target: CardContainer, config: MoveConfig = null) -> void:
 		_apply_move_face(config.face)
 	_reparent_to(target)
 	_apply_move_face(config.face)
-	target._register_card(self, config.index)
+	target._register_card(self, config.index, defer_layout)
+	# A card_added listener may have immediately redirected this card.
+	if get_parent() != target or not target.has_card(self):
+		return null
 	kill_all_tweens()
 	global_position = from_center - get_global_transform().basis_xform(pivot_offset)
-
-	if target._batch_mode:
-		_move_origin = global_position
-		_move_config = config
-		_queue_interaction_state_sync()
-		return
-
-	var dur: float = config.duration if config.duration >= 0.0 else target.card_move_duration
-
-	var target_pos = target.get_card_target_position(self)
-	var target_rot = target.get_card_target_rotation(self)
-
-	if dur <= 0.0:
-		position = target_pos
-		rotation_degrees = target_rot
-		move_completed.emit(self)
-	else:
-		_apply_move(target, dur, config)
-		rotation_degrees = target_rot
-	target._update_card_layer_order()
+	var motion := _get_motion()
+	var move := motion.begin_move(config.position_callable, defer_layout)
 	_queue_interaction_state_sync()
+
+	if defer_layout:
+		return move
+
+	var duration := config.duration if config.duration >= 0.0 else target.card_move_duration
+	rotation_degrees = target.get_card_target_rotation(self)
+	target._update_card_layer_order()
+	motion.apply_container_position(target, target.get_card_target_position(self), duration)
+	return move
+
+
+func _is_dragging_stack() -> bool:
+	var hand := get_parent() as CardHand
+	return hand != null and hand._is_dragging_stack(self)
 
 
 func _apply_move_face(face: MoveFace) -> void:
@@ -321,17 +299,6 @@ func _apply_move_face(face: MoveFace) -> void:
 			is_front_face = true
 		MoveFace.BACK:
 			is_front_face = false
-
-
-## Applies movement using the config's position_callable or the default tween.
-## Custom callables are responsible for emitting [signal move_completed] when done.
-func _apply_move(target: CardContainer, dur: float, config: MoveConfig) -> void:
-	var target_pos := target.get_card_target_position(self)
-	if config.position_callable.is_valid():
-		_queue_interaction_state_sync_on_move_completed()
-		config.position_callable.call(self, target_pos, dur)
-	else:
-		tween_to_container_position(target, target_pos, dur, true)
 
 
 ## Reparents this card to [param new_parent], preserving global position.
@@ -357,6 +324,7 @@ func _is_owned() -> bool:
 
 func _on_button_down() -> void:
 	_released = false
+	_dragged_during_press = false
 	set_process(true)
 	_cursor_down_pos = CardGlobal.get_cursor_position()
 
@@ -376,6 +344,10 @@ func _on_button_up() -> void:
 
 	else:
 		if not focused: set_process(false)
+
+
+func _on_pressed() -> void:
+	if not _dragged_during_press:
 		card_clicked.emit(self)
 
 func _check_for_hold() -> void:
@@ -384,6 +356,7 @@ func _check_for_hold() -> void:
 		var drag_distance = _cursor_down_pos.distance_to(current_cursor_pos)
 
 		if drag_distance > drag_threshold and !undraggable:
+			_dragged_during_press = true
 			rotation = 0
 			holding = true
 			_dragging_offset = center_pos
@@ -395,7 +368,7 @@ func _on_focus_entered() -> void:
 		return
 	focused = true
 	set_process(true)
-	if _layout:
+	if _layout and _layout.is_inside_tree():
 		await _layout._focus_in()
 	if !is_instance_valid(self) or !is_inside_tree() or !focused: return
 	card_focused.emit()
@@ -406,21 +379,16 @@ func _on_focus_exited() -> void:
 	focused = false
 	# A press may leave the card before the next frame detects the drag threshold.
 	if !holding and _released: set_process(false)
-	if _layout:
+	if _layout and _layout.is_inside_tree():
 		await _layout._focus_out()
 	if !is_instance_valid(self) or !is_inside_tree() or focused: return
 	card_unfocused.emit()
 
 
 func _on_layout_size_changed(new_size: Vector2i) -> void:
-	if new_size == Vector2i.ZERO: return
-	size = Vector2(new_size)
-	custom_minimum_size = size
-	center_pos = size / 2.0
-	pivot_offset = center_pos
-	var parent = get_parent()
-	if parent is CardContainer:
-		parent.arrange()
+	if new_size != Vector2i.ZERO:
+		set_card_size()
+
 
 func _on_mouse_entered() -> void:
 	if hovered:
@@ -447,13 +415,6 @@ func _queue_interaction_state_sync() -> void:
 		return
 	_interaction_sync_queued = true
 	_defer_interaction_state_sync.call_deferred()
-
-func _queue_interaction_state_sync_on_move_completed() -> void:
-	if !move_completed.is_connected(_on_move_completed_interaction_sync):
-		move_completed.connect(_on_move_completed_interaction_sync, CONNECT_ONE_SHOT)
-
-func _on_move_completed_interaction_sync(_card: Card) -> void:
-	_queue_interaction_state_sync()
 
 func _defer_interaction_state_sync() -> void:
 	_sync_interaction_state.call_deferred()
@@ -489,22 +450,22 @@ func _is_cursor_over_card() -> bool:
 
 ## Tween the scale.
 func tween_scale(desired_scale: Vector2 = Vector2.ONE, duration: float = 0.2) -> void:
-	_get_motion().tween_scale(self, desired_scale, duration)
+	_get_motion().tween_scale(desired_scale, duration)
 
 
 ## Tween the rotation.
 func tween_rotation(desired_rotation: float = 0, duration: float = 0.2) -> void:
-	_get_motion().tween_rotation(self, desired_rotation, duration)
+	_get_motion().tween_rotation(desired_rotation, duration)
 
 
 ## Tween the position. If [param global] is true, tweens [code]global_position[/code].
 func tween_position(desired_position: Vector2, duration: float = .3, global: bool = false) -> void:
-	_get_motion().tween_position(self, desired_position, duration, global)
+	_get_motion().tween_position(desired_position, duration, global)
 
 
 ## Tweens to a container-local target while preserving visual continuity across reparenting.
 func tween_to_container_position(target: CardContainer, target_position: Vector2, duration: float = .3, emit_complete: bool = false) -> void:
-	_get_motion().tween_to_container_position(self, target, target_position, duration, emit_complete)
+	_get_motion().tween_to_container_position(target, target_position, duration, emit_complete)
 
 func _set_movement_rotation(delta: float) -> void:
 	var desired_rotation: float = clamp(
@@ -521,7 +482,8 @@ func _set_movement_rotation(delta: float) -> void:
 
 ## Kills all active tweens on this card.
 func kill_all_tweens() -> void:
-	_get_motion().kill_all_tweens(self)
+	if _motion:
+		_motion.cancel()
 
 #endregion
 
@@ -559,6 +521,8 @@ func _setup_layout(no_animations: bool = false) -> void:
 	add_child(_layout)
 	_layout.card_size_changed.connect(_on_layout_size_changed)
 	_layout.setup(self, card_data)
+	# Layouts emit their initial size on ready, before the signal is connected.
+	set_card_size()
 	if !no_animations:
 		await _layout._flip_in()
 	if !is_inside_tree():
@@ -600,17 +564,6 @@ func refresh_layout() -> void:
 
 ## Flips the card face.
 func flip() -> void:
-	var net = _get_network_manager()
-	if net and net.should_route_container_command(get_parent() as CardContainer):
-		net.request_flip(self)
-		return
-	_flip_local()
-	if net and net.should_broadcast_local_action():
-		net.bump_revision_and_broadcast()
-
-
-## Local implementation for [method flip].
-func _flip_local() -> void:
 	is_front_face = !is_front_face
 	card_flipped.emit(is_front_face)
 
@@ -627,10 +580,9 @@ func _get_requested_layout_id() -> StringName:
 	return back_layout_name
 
 
-## Overrides this peer's displayed face without changing authoritative card state.
+## Overrides the displayed face without changing [member is_front_face].
 ## Pass [code]-1[/code] to display [member is_front_face], [code]0[/code] for back,
 ## or [code]1[/code] for front.
-## @experimental: Multiplayer support may change before it is considered stable.
 func set_local_face_override(face_override: int = -1) -> void:
 	face_override = clampi(face_override, -1, 1)
 	if _local_face_override == face_override:
@@ -645,60 +597,16 @@ func _card_ready() -> void:
 	pass
 
 
-## Assigns this card's stable network ID.
-## @experimental: Multiplayer support may change before it is considered stable.
-func set_network_id(id: StringName) -> void:
-	if network_id == id:
-		return
-	var net = _get_network_manager()
-	if net and not network_id.is_empty():
-		net.unregister_card(self)
-	network_id = id
-	if net:
-		net.register_card(self)
-
-
-## Returns this card's network snapshot data for the given peer.
-## @experimental: Multiplayer support may change before it is considered stable.
-func get_network_state(for_peer_id: int = 0) -> Dictionary:
-	return _get_snapshot().get_network_state(self, for_peer_id)
-
-
-## Applies card state from a network snapshot.
-## @experimental: Multiplayer support may change before it is considered stable.
-func apply_network_state(state: Dictionary, _config: MoveConfig = null) -> void:
-	_get_snapshot().apply_network_state(self, state, _config)
-
-
-func _get_network_manager() -> CardNetworkManager:
-	if Engine.is_editor_hint() or not is_inside_tree():
-		return null
-	return CardGlobal.get_network_manager()
-
-
 func _exit_tree() -> void:
-	if _layout and _layout.card_size_changed.is_connected(_on_layout_size_changed):
-		_layout.card_size_changed.disconnect(_on_layout_size_changed)
 	if Engine.is_editor_hint():
 		if _layout:
 			_layout.queue_free()
 			_layout = null
 		return
-	var net = CardGlobal.get_network_manager()
-	if net:
-		net.unregister_card(self)
 	kill_all_tweens()
-
-
-func _get_snapshot() -> RefCounted:
-	# Lazy loading avoids a circular preload graph through the core node types.
-	if not _snapshot:
-		_snapshot = load("res://addons/simple_cards/network/card_snapshot.gd").new()
-		_snapshot.reset_resource(card_data)
-	return _snapshot
 
 
 func _get_motion() -> CardMotion:
 	if not _motion:
-		_motion = CardMotion.new()
+		_motion = CardMotion.new(self)
 	return _motion

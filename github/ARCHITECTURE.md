@@ -39,8 +39,10 @@ extend `CardLayout`. Custom constructors must take no required arguments.
 - `CardLayout`: presentation and face animation. The [viewport layout example](../examples/cards/viewport_layout)
   extends it with composition and shader effects.
 - `Card`: interaction and the public move/flip API.
-- `CardMotion`: transform tweens and cancellation. `Card` creates it on first use
-  with `CardMotion.new()` and delegates movement to it. Tween state stays on the card.
+- `CardMotion`: tracks a transfer separately from its position tween so a
+  layout change can replace the tween without losing the waiting caller.
+  It also owns custom movement tweens and deferred positioning. Bulk transfer timing lives on
+  `CardContainer` operations.
 - `CardContainer`: membership, acceptance, transfer notifications, arrangement.
   `CardHand`, `CardPile`, and `CardSlot` supply specialized behavior.
 - `ContainerFocusNavigation`: directional and sequential focus links, including
@@ -48,15 +50,14 @@ extend `CardLayout`. Custom constructors must take no required arguments.
   `ContainerFocusNavigation.new()` and expose navigation override methods.
 - `ContainerShape`: computes positions and rotations without moving nodes.
 - `CardDeck`: deck definition; `CardDeckManager`: creates cards into a pile.
-- `CardGlobal`: runtime autoload for shared layout lookup, held-card state, and active network
-  manager lookup. Add new game/session rules in scene-local controllers.
+- `CardGlobal`: runtime autoload for shared layout lookup and held-card state.
 - `editor/`: dock, discovery, and preview helpers. Runtime nodes allocate editor
   previews only when needed in the editor.
-- `network/`: experimental synchronization and snapshot helpers.
-- `RegisteredCardNetwork`: shared abstract base for the two built-in
-  managers, owning their shared registries and cleanup. ID generation, RPCs,
-  permissions, and command execution belong to each concrete manager. Custom
-  managers extend `CardNetworkManager` directly.
+- `CardTable`: optional snapshot helper scoped to explicitly named containers.
+  It restores live cards by instance ID using definitions supplied by the game.
+  It has no scene registration, automatic routing or transport. The
+  [Macau example](../examples/multiplayer/macau.gd) owns its connections, RPCs,
+  visibility decisions and rule checks.
 
 ## Editor initialization
 

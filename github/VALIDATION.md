@@ -25,8 +25,9 @@ and Godot's file and process APIs for copying, timeouts, logs, and cleanup.
 Failed runs retain their project copies and logs at the printed path; successful
 runs remove them. No shell scripts or additional language runtimes are required.
 
-The checks cover fresh imports, transfers and capacity, slot swaps, interaction
-state, animation teardown, Solitaire undo, direct and viewport layout creation,
+The checks cover fresh imports, transfers and capacity, movement completion
+during rearrangement and cancellation, click bounds after resizing and reparenting,
+slot swaps, interaction state, animation teardown, Solitaire undo, direct and viewport layout creation,
 face switching, and example startup. Runtime tests must print their completion
 marker and exit successfully. Script errors and engine errors fail validation.
 Each process has a 90-second timeout.
@@ -50,12 +51,12 @@ validation as well.
 It also checks plugin disable/re-enable registration and UID-based autoload
 ownership. Installation fixtures verify the `CardGlobal` name and runtime behavior.
 
-Multiplayer regressions cover hidden-card snapshots, permission rejection,
-resource isolation, pending-request cleanup, registry replacement and cleanup in
-both managers, and peer-to-peer transfer results without external servers.
-Two local ENet processes also check authoritative results, rejection, timeout
-recovery, reconnect snapshots, and disconnect cleanup. Local UDP sockets must be
-available; this check does not require an internet service.
+Snapshot tests run without networking. They cover hidden cards, stable instance
+IDs, resource isolation, animated transfers, invalid snapshots and cleanup.
+The runner also starts the Macau example in two processes on a temporary local
+UDP port. They check a private deal, invalid and valid plays, a disconnect,
+a new match after reconnect, a manual snapshot refresh and a client draw.
+Local UDP sockets must be available. No internet service is required.
 
 Known limitation: the headless editor currently reports retained ObjectDB
 instances/resources during shutdown. These messages remain visible but do not

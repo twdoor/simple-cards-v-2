@@ -161,7 +161,7 @@ func _solitaire() -> void:
 		return n == 28 and game.deck_manager.starting_pile.cards.size() == 24, "Solitaire deal"): return
 	await get_tree().create_timer(0.7).timeout
 	await screenshot("solitaire-dealt")
-	await click(game.draw_card)
+	await click(game.stock.peek_top())
 	if not await wait_for(func(): return game.deal_hand.cards.size() == game.deal_hand_num, "stock draw"): return
 	await click(game.undo_button)
 	if not await wait_for(func(): return game.deal_hand.cards.is_empty() and game.deck_manager.starting_pile.cards.size() == 24, "undo draw"): return
@@ -186,28 +186,31 @@ func _solitaire() -> void:
 	target.apply_rules()
 	await get_tree().create_timer(0.4).timeout
 	var lead := run[0]
+	var dropped_runs: Array[Array] = []
+	source.run_moved.connect(func(_source, _target, group, _index, _flipped): dropped_runs.append(group))
 	var origin := lead.get_global_transform_with_canvas() * Vector2(lead.size.x * 0.5, 8)
 	pointer(origin)
+	await get_tree().process_frame
 	await button(origin, true)
-	pointer(origin + Vector2(25, 0))
-	await get_tree().create_timer(0.15).timeout
-	check(lead.holding and source.get_drag_stack().size() == 3, "Solitaire did not start a three-card drag")
+	pointer(origin + Vector2(0, 14))
+	if not await wait_for(func(): return lead.holding and source.get_drag_stack() == run, "three-card drag", 2.0): return
 	var drop := top.get_global_transform_with_canvas() * (top.size * 0.5)
 	pointer(drop)
 	await get_tree().create_timer(0.15).timeout
 	await button(drop, false)
 	if not await wait_for(func(): return lead.get_parent() == target and run[2].get_parent() == target, "three-card drop"): return
+	check(dropped_runs == [run], "The mouse drop must commit the three-card run exactly once")
 	await get_tree().create_timer(0.5).timeout
 	await screenshot("solitaire-three-card-drop")
 	await click(game.undo_button)
 	if not await wait_for(func(): return run[0].get_parent() == source and run[2].get_parent() == source and not game.undo_manager._is_undoing, "undo stack move"): return
 	for i in 53:
-		if game.deck_manager.starting_pile.is_empty(): break
-		await click(game.draw_card)
+		if game.stock.is_empty(): break
+		await click(game.stock.peek_top())
 		await get_tree().create_timer(0.35).timeout
 	check(game.deck_manager.starting_pile.is_empty(), "Stock did not drain")
 	var waste_count: int = game.deal_hand.cards.size()
-	await click(game.draw_card)
+	await click(game.stock)
 	if not await wait_for(func(): return game.deal_hand.cards.is_empty() and game.deck_manager.starting_pile.cards.size() == waste_count, "recycle stock"): return
 	await click(game.undo_button)
 	if not await wait_for(func(): return game.deal_hand.cards.size() == waste_count and not game.undo_manager._is_undoing, "undo recycle"): return
@@ -215,46 +218,76 @@ func _solitaire() -> void:
 	await screenshot("solitaire-undo-recycle")
 	print("CHECKED Solitaire deal, draw/undo, three-card mouse drag/drop/undo, recycle/undo")
 
-func _macau() -> void:
-	game = load("res://examples/multiplayer/p2p_macau.tscn").instantiate()
+func _open_macau() -> void:
+	game = load("res://examples/multiplayer/macau.tscn").instantiate()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			game.port = int(arg.trim_prefix("--port="))
 	add_child(game)
+
+
+func _macau() -> void:
+	_open_macau()
 	if test_case == "macau-host":
 		game.host_button.pressed.emit()
+		print("MACAU_HOST_READY")
 		if not await wait_for(func(): return game.player_peer_ids.size() == 2, "Macau client join", 25): return
 		game.start_button.pressed.emit()
 		if not await wait_for(func(): return game.phase == game.Phase.PLAYING, "Macau start"): return
-		check(game._current_hand_counts() == [5, 5], "Macau did not deal both private hands")
+		check(game.hand_counts == [5, 5], "Macau did not deal both private hands")
+
+		# Give the client a legal play regardless of the initial shuffle.
+		var hand: CardContainer = game._hand_for_peer(game.player_peer_ids[1])
+		var first := hand.get_card_at(0)
+		var config := Card.MoveConfig.new(0)
+		config.face = Card.MoveFace.FRONT
+		for candidate in game.draw_pile.get_cards():
+			if candidate.card_data.card_suit == first.card_data.card_suit:
+				candidate.move_to(game.play_pile, config)
+				break
 		game.draw_button.pressed.emit()
-		await get_tree().create_timer(0.6).timeout
-		check(game._current_hand_counts() == [6, 5], "Macau draw did not update the host hand")
+		check(game.hand_counts == [6, 5], "Macau draw did not update the host hand")
+		if not await wait_for(func(): return game.play_pile.peek_top() == first, "Client play on host"): return
+		check(game.hand_counts == [6, 4], "Host did not commit the client play exactly once")
 		print("MACAU_MATCH_READY")
-		if not await wait_for(func(): return game.phase == game.Phase.WAITING, "Macau return to lobby on disconnect"): return
-		if not await wait_for(func(): return multiplayer.get_peers().size() == 1, "Macau reconnect", 25): return
-		await get_tree().create_timer(0.5).timeout
+		if not await wait_for(func(): return game.phase == game.Phase.WAITING, "Return to lobby on disconnect"): return
+		if not await wait_for(func(): return game.player_peer_ids.size() == 2, "Macau reconnect", 25): return
 		game.start_button.pressed.emit()
-		if not await wait_for(func(): return game.phase == game.Phase.PLAYING, "Macau restart after reconnect"): return
-		await get_tree().create_timer(1).timeout
+		game.draw_button.pressed.emit()
+		if not await wait_for(func(): return game.hand_counts == [6, 6], "Draw after reconnect"): return
 		print("MACAU_RECONNECT_READY")
 		await get_tree().create_timer(1).timeout
 	else:
 		game.join_button.pressed.emit()
-		if not await wait_for(func(): return game.phase == game.Phase.PLAYING and game.player_hand.cards.size() == 5, "Macau snapshot", 25): return
-		await get_tree().create_timer(0.7).timeout
-		check(game._current_hand_counts() == [6, 5], "Macau draw did not synchronize to the client")
-		check(game.player_hand.cards.all(func(card): return card.is_front_face), "Local Macau hand was not visible")
-		for hand in game._seat_hands:
-			if hand != game.player_hand:
-				check(hand.cards.all(func(card): return card.current_layout_name == card.back_layout_name), "Remote Macau hand exposed front faces")
+		if not await wait_for(func(): return game.hand_counts == [6, 5], "Macau snapshot", 25): return
+		check(game.player_hand.get_card_count() == 5, "Macau did not synchronize the local hand")
+		check(game.player_hand.cards.all(func(card): return card.is_front_face and card.card_data != null), "Local hand missing data")
+		check(game.draw_pile.get_card_count() == 39, "Macau draw pile count changed")
+		check(game.draw_pile.cards.all(func(card): return not card.is_front_face and card.card_data == null), "Draw pile exposed a card")
+		check(game.opponents_box.get_child_count() == 1, "Missing opponent count")
+		await get_tree().create_timer(0.35).timeout
 		await screenshot("macau-client-private-hand")
+		var first: Card = game.player_hand.get_card_at(0)
+		game._request_play_card.rpc_id(1, &"missing")
+		if not await wait_for(func(): return game.last_message == "That card cannot be played.", "Reject invalid play"): return
+		check(game.hand_counts == [6, 5] and game.player_hand.get_card_at(0) == first, "Invalid play mutated the table")
+		first.card_clicked.emit(first)
+		if not await wait_for(func(): return game.hand_counts == [6, 4], "Client play result"): return
+		check(game.play_pile.peek_top() == first, "Snapshot replaced the played card instead of moving it")
+		await get_tree().create_timer(0.3).timeout
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 		game.queue_free()
 		await get_tree().create_timer(0.6).timeout
-		game = load("res://examples/multiplayer/p2p_macau.tscn").instantiate()
-		add_child(game)
+		_open_macau()
 		game.join_button.pressed.emit()
-		if not await wait_for(func(): return game.phase == game.Phase.PLAYING and game.player_hand.cards.size() == 5, "Macau reconnect snapshot", 25): return
+		if not await wait_for(func(): return game.hand_counts == [6, 5], "Macau reconnect snapshot", 25): return
+		game.player_hand.clear_and_free()
 		game.snapshot_button.pressed.emit()
-		await get_tree().create_timer(0.7).timeout
+		if not await wait_for(func(): return game.player_hand.get_card_count() == 5, "Snapshot refresh"): return
+		game.draw_button.pressed.emit()
+		if not await wait_for(func(): return game.hand_counts == [6, 6], "Client draw"): return
+		check(game.player_hand.get_card_count() == 6, "Client draw count diverged")
+		await get_tree().create_timer(0.35).timeout
 		await screenshot("macau-client-reconnected")
 	print("CHECKED Macau ", test_case)

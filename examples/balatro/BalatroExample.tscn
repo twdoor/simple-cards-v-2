@@ -16,7 +16,7 @@
 [ext_resource type="Texture2D" uid="uid://ral2awpcmpdv" path="res://examples/cards/standard_deck/spade.png" id="9_tijkg"]
 [ext_resource type="Script" uid="uid://b1s6x4iyt2pps" path="res://addons/simple_cards/shape/premade_shapes/line_shape.gd" id="10_asqof"]
 [ext_resource type="Script" uid="uid://qd3kangeiqg" path="res://addons/simple_cards/shape/premade_shapes/grid_shape.gd" id="11_gmp31"]
-[ext_resource type="Script" uid="uid://dbtx7p66ev8hc" path="res://examples/balatro/preview_pile.gd" id="16_rmqmx"]
+[ext_resource type="Script" uid="uid://dbtx7p66ev8hc" path="res://examples/cards/clickable_pile.gd" id="16_rmqmx"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_m6hid"]
 bg_color = Color(0.16078432, 0.2784314, 0.20784314, 1)

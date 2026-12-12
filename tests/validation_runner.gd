@@ -42,7 +42,7 @@ func _run() -> void:
 			["res://tests/%s.tscn" % suite[0], "--quit-after", "1200"], suite[1]):
 			_finish(false)
 			return
-	if not await _server_roundtrip(project) or not await _editor_check(project):
+	if not await _macau_roundtrip(project) or not await _editor_check(project):
 		_finish(false)
 		return
 	if include_rendered:
@@ -51,7 +51,7 @@ func _run() -> void:
 			"Shader stack tests passed.", false):
 			_finish(false)
 			return
-	for scene in ["balatro/BalatroExample", "solitaire/SolitaireExample", "multiplayer/p2p_macau"]:
+	for scene in ["balatro/BalatroExample", "solitaire/SolitaireExample", "multiplayer/macau"]:
 		if not await _run_command(project, scene, ["res://examples/%s.tscn" % scene, "--quit-after", "120"]):
 			_finish(false)
 			return
@@ -122,22 +122,22 @@ func _wait(process: Dictionary, timeout := 90.0) -> bool:
 	return passed
 
 
-func _server_roundtrip(project: String) -> bool:
+func _macau_roundtrip(project: String) -> bool:
 	var udp := PacketPeerUDP.new()
 	if udp.bind(0, "127.0.0.1") != OK:
 		push_error("Could not reserve a local UDP port.")
 		return false
 	var port := "--port=%d" % udp.get_local_port()
 	udp.close()
-	var scene := "res://tests/ServerRoundtripTest.tscn"
-	var server := _spawn(project, "Live network server", [scene, "--", "--role=server", port], "Server roundtrip passed.")
+	var scene := "res://tests/ReleaseSmokeTest.tscn"
+	var server := _spawn(project, "Macau host", [scene, "--", "--case=macau-host", port], "RELEASE_SMOKE_PASSED macau-host")
 	var deadline := Time.get_ticks_msec() + 10000
-	while not FileAccess.file_exists(server.log) or not FileAccess.get_file_as_string(server.log).contains("ROUNDTRIP_READY"):
+	while not FileAccess.file_exists(server.log) or not FileAccess.get_file_as_string(server.log).contains("MACAU_HOST_READY"):
 		if server.pid < 0 or not OS.is_process_running(server.pid) or Time.get_ticks_msec() >= deadline:
-			push_error("Network server did not become ready; see " + server.log)
+			push_error("Macau host did not become ready; see " + server.log)
 			return false
 		await get_tree().create_timer(0.05).timeout
-	if not await _run_command(project, "Live network client", [scene, "--", "--role=client", port], "Client roundtrip passed"):
+	if not await _run_command(project, "Macau client", [scene, "--", "--case=macau-client", port], "RELEASE_SMOKE_PASSED macau-client"):
 		return false
 	return await _wait(server, 10.0)
 

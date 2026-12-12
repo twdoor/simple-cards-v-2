@@ -90,7 +90,7 @@ func _ready() -> void:
     await card.move_to(hand)
 ```
 
-The card should animate into the hand. `move_to()` handles reparenting, container registration, and animation. Use it for transfers between hands, piles, and slots.
+The card joins the hand immediately. `await card.move_to(hand)` returns `true` when the card reaches its position, even if another card joins during the animation. It returns `false` if the move is rejected or interrupted. Leave out `await` to start several moves together.
 
 Loaded resources can be shared by multiple cards. If you plan to change data independently per card, duplicate the resource before passing it to `Card.new()`:
 

@@ -3,13 +3,12 @@
 [ext_resource type="Script" uid="uid://dwquwtady16or" path="res://examples/solitaire/solitaire.gd" id="1_el2jo"]
 [ext_resource type="Script" uid="uid://bisyk4bowdvsf" path="res://addons/simple_cards/deck/manager/card_deck_manager.gd" id="2_f1iev"]
 [ext_resource type="Resource" uid="uid://u1x8i453q018" path="res://examples/cards/standard_deck/standard_deck.tres" id="3_x6rcj"]
-[ext_resource type="Script" uid="uid://dowgud10rp5yf" path="res://addons/simple_cards/card/card.gd" id="4_008rh"]
 [ext_resource type="Script" uid="uid://cle02hultetj5" path="res://addons/simple_cards/shape/premade_shapes/stack_shape.gd" id="5_f1iev"]
 [ext_resource type="Script" uid="uid://b8kdeax26ggxc" path="res://examples/solitaire/solitaire_hand.gd" id="6_2oijv"]
 [ext_resource type="Script" uid="uid://b1s6x4iyt2pps" path="res://addons/simple_cards/shape/premade_shapes/line_shape.gd" id="7_resxj"]
 [ext_resource type="Script" uid="uid://du1ike80fkx83" path="res://addons/simple_cards/mat/card_mat.gd" id="8_303tp"]
 [ext_resource type="Script" uid="uid://ddqdtbqqh2xxi" path="res://examples/solitaire/fan_tail_shape.gd" id="10_008rh"]
-[ext_resource type="Script" uid="uid://d2l8uaoel5whd" path="res://addons/simple_cards/containers/pile/card_pile.gd" id="10_x6rcj"]
+[ext_resource type="Script" uid="uid://dbtx7p66ev8hc" path="res://examples/cards/clickable_pile.gd" id="10_x6rcj"]
 [ext_resource type="Script" uid="uid://d1of64dbex4mm" path="res://examples/solitaire/solitaire_undo.gd" id="11_undo"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_qytrh"]
@@ -54,8 +53,6 @@ max_width = 375.0
 alignment = 0
 metadata/_custom_type_script = "uid://b1s6x4iyt2pps"
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_x6rcj"]
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_f1iev"]
 bg_color = Color(0.12941177, 0.23137255, 0.14509805, 1)
 corner_radius_top_left = 10
@@ -86,7 +83,7 @@ script = ExtResource("11_undo")
 [node name="CardDeckManager" type="Node" parent="." unique_id=458422987 node_paths=PackedStringArray("starting_pile")]
 script = ExtResource("2_f1iev")
 deck = ExtResource("3_x6rcj")
-starting_pile = NodePath("../MarginContainer/HBoxContainer/DrawCard/CardPile")
+starting_pile = NodePath("../MarginContainer/HBoxContainer/Stock")
 metadata/_custom_type_script = "uid://bisyk4bowdvsf"
 
 [node name="BGPanel" type="Panel" parent="." unique_id=1859593607]
@@ -444,102 +441,14 @@ size_flags_horizontal = 0
 size_flags_vertical = 0
 theme_override_constants/separation = 32
 
-[node name="DrawCard" type="BaseButton" parent="MarginContainer/HBoxContainer" unique_id=2019533807]
-unique_name_in_owner = false
-process_mode = 0
-process_priority = 0
-process_physics_priority = 0
-process_thread_group = 0
-physics_interpolation_mode = 2
-auto_translate_mode = 0
-editor_description = ""
-visible = true
-modulate = Color(1, 1, 1, 1)
-self_modulate = Color(1, 1, 1, 0)
-show_behind_parent = false
-top_level = false
-clip_children = 0
-oversampling_with_scale = 0
-light_mask = 1
-visibility_layer = 1
-z_index = 0
-z_as_relative = true
-y_sort_enabled = false
-texture_filter = 0
-texture_repeat = 0
-material = null
-use_parent_material = false
+[node name="Stock" type="Panel" parent="MarginContainer/HBoxContainer" unique_id=1056876970]
 custom_minimum_size = Vector2(80, 112)
-custom_maximum_size = Vector2(-1, -1)
-propagate_maximum_size = false
-clip_contents = false
 layout_mode = 2
-size_flags_horizontal = 1
-size_flags_vertical = 1
-size_flags_stretch_ratio = 1.0
-offset_transform_enabled = false
-offset_transform_position = Vector2(0, 0)
-offset_transform_position_ratio = Vector2(0, 0)
-offset_transform_scale = Vector2(1, 1)
-offset_transform_rotation = 0.0
-offset_transform_pivot = Vector2(0, 0)
-offset_transform_pivot_ratio = Vector2(0.5, 0.5)
-offset_transform_visual_only = true
-localize_numeral_system = true
-layout_direction = 0
-translation_context = &""
-tooltip_text = ""
-tooltip_auto_translate_mode = 0
-focus_neighbor_left = NodePath("")
-focus_neighbor_top = NodePath("")
-focus_neighbor_right = NodePath("")
-focus_neighbor_bottom = NodePath("")
-focus_next = NodePath("")
-focus_previous = NodePath("")
-focus_mode = 2
-focus_behavior_recursive = 0
-mouse_filter = 0
-mouse_behavior_recursive = 0
-mouse_force_pass_scroll_events = true
-mouse_default_cursor_shape = 0
-accessibility_name = ""
-accessibility_description = ""
-accessibility_live = 0
-accessibility_controls_nodes = Array[NodePath]([])
-accessibility_described_by_nodes = Array[NodePath]([])
-accessibility_labeled_by_nodes = Array[NodePath]([])
-accessibility_flow_to_nodes = Array[NodePath]([])
-theme = null
-theme_type_variation = &""
-disabled = false
-toggle_mode = false
-button_pressed = false
-action_mode = 1
-button_mask = 1
-keep_pressed_outside = false
-button_group = null
-shortcut = null
-shortcut_feedback = true
-shortcut_in_tooltip = true
-script = ExtResource("4_008rh")
-undraggable = true
-front_layout_name = &"standard_back_layout"
-back_layout_name = &"standard_back_layout"
-metadata/_custom_type_script = "uid://dowgud10rp5yf"
-
-[node name="CardPile" type="Panel" parent="MarginContainer/HBoxContainer/DrawCard" unique_id=1056876970]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-mouse_behavior_recursive = 1
-theme_override_styles/panel = SubResource("StyleBoxEmpty_x6rcj")
+tooltip_text = "Draw from stock or recycle the waste."
+theme_override_styles/panel = SubResource("StyleBoxFlat_el2jo")
 script = ExtResource("10_x6rcj")
-cards_focusable = false
-metadata/_custom_type_script = "uid://d2l8uaoel5whd"
+click_when_empty = true
+show_cards = true
 
 [node name="DealHand" type="Panel" parent="MarginContainer/HBoxContainer" unique_id=730754550]
 custom_minimum_size = Vector2(170, 112)

@@ -1,11 +1,17 @@
 extends Node
 
-const PreviewPile = preload("res://examples/balatro/preview_pile.gd")
+const ClickablePile = preload("res://examples/cards/clickable_pile.gd")
 
 class RejectSlot extends CardSlot:
 	var reject: bool = false
 	func _check_conditions(_card: Card) -> bool:
 		return not reject
+
+class CountingPile extends CardPile:
+	var checks := 0
+	func _check_conditions(_card: Card) -> bool:
+		checks += 1
+		return true
 
 var failures: Array[String] = []
 var events: Array[String] = []
@@ -30,7 +36,10 @@ func _card(pile: CardContainer) -> Card:
 
 func _run() -> void:
 	await _transfers()
+	await _staggered_transfer()
 	await _transfer_faces()
+	await _move_completion()
+	await _reactive_card_size()
 	await _preview_card_input()
 	await _interaction()
 	await _motion_and_navigation()
@@ -38,11 +47,36 @@ func _run() -> void:
 	await _lifecycle_and_layouts()
 	await _undo()
 	await _solitaire_interrupted_undo()
-	await _solitaire_rejected_drop()
+	await _solitaire_stack_drop()
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty(): print("Core regression tests passed.")
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+func _staggered_transfer() -> void:
+	var root := Node.new()
+	add_child(root)
+	var source := _pile(root)
+	var target := CountingPile.new()
+	target.shape = LineShape.new()
+	root.add_child(target)
+	target.card_move_duration = 0
+	var bottom := _card(source)
+	var top := _card(source)
+
+	source.deal_to(target, 2, Card.MoveConfig.new(0), 0.05, true)
+	expect(target.cards == [top] and target.checks == 1, "A staggered deal should validate and place one card immediately.")
+	var incoming := _card(target)
+	expect(incoming.position == target.get_card_target_position(incoming),
+		"A direct move must settle normally while a staggered deal is in progress.")
+	var added_to_stock := _card(source)
+	await get_tree().create_timer(0.1).timeout
+	expect(target.cards == [top, incoming, bottom] and source.cards == [added_to_stock],
+		"A staggered deal should use the original top cards.")
+	expect(target.checks == 3, "Each successful local transfer should check acceptance once.")
+	root.queue_free()
+	await get_tree().process_frame
+
 
 func _transfer_faces() -> void:
 	var root := Node.new()
@@ -92,10 +126,136 @@ func _transfer_faces() -> void:
 	await get_tree().process_frame
 
 
+func _record_move(card: Card, target: CardContainer, results: Array[bool], config: Card.MoveConfig = null) -> void:
+	results.append(await card.move_to(target, config))
+
+
+func _move_completion() -> void:
+	var root := Node.new()
+	add_child(root)
+	var pile := _pile(root)
+	var hand := CardHand.new()
+	hand.shape = LineShape.new()
+	hand.card_move_duration = 0.04
+	root.add_child(hand)
+	var first := _card(pile)
+	var second := _card(pile)
+	var results: Array[bool] = []
+	var arrivals: Array[Card] = []
+	for card in [first, second]:
+		card.move_completed.connect(func(moved: Card):
+			arrivals.append(moved)
+			expect(moved.position.is_equal_approx(moved.get_parent().get_card_target_position(moved)),
+				"Movement completed before the card reached its current destination.")
+		)
+
+	_record_move(first, hand, results)
+	var initial_target := hand.get_card_target_position(first)
+	_record_move(second, hand, results)
+	expect(hand.cards == [first, second] and initial_target != hand.get_card_target_position(first),
+		"Both cards should register immediately and change the first destination.")
+	expect(results.is_empty() and arrivals.is_empty(), "Awaiting an animated transfer returned before arrival.")
+	expect(not await first.move_to(hand), "A rejected transfer should return false.")
+	await get_tree().create_timer(0.1).timeout
+	expect(results == [true, true] and arrivals.count(first) == 1 and arrivals.count(second) == 1,
+		"Adding another card to the hand lost or duplicated a completion.")
+
+	results.clear()
+	arrivals.clear()
+	_record_move(first, pile, results, Card.MoveConfig.new(1))
+	pile.arrange(0)
+	pile.arrange(0)
+	await get_tree().process_frame
+	expect(results == [true] and arrivals == [first], "Snapping a pending transfer should finish it once.")
+	_record_move(first, hand, results)
+	expect(await first.move_to(pile), "An instant transfer should report success immediately.")
+	expect(results == [true, false] and arrivals == [first, first], "Replacement completed the wrong transfer.")
+
+	var custom := Card.MoveConfig.new(0.04)
+	var paths: Array[Tween] = []
+	custom.position_callable = func(card: Card, endpoint: Vector2, duration: float) -> Tween:
+		var tween := card.create_tween()
+		paths.append(tween)
+		tween.tween_property(card, "position", endpoint, duration)
+		return tween
+	results.clear()
+	arrivals.clear()
+	_record_move(first, hand, results, custom)
+	first.get_layout().card_size = Vector2i(105, 150)
+	expect(paths.size() == 2 and not paths[0].is_valid(), "Resizing should replace the custom tween.")
+	expect(results.is_empty(), "A custom move must wait for its tween.")
+	await get_tree().create_timer(0.1).timeout
+	expect(results == [true] and arrivals == [first], "Custom tween completion was lost.")
+	_record_move(first, pile, results, custom)
+	first.kill_all_tweens()
+	_record_move(first, hand, results)
+	first.queue_free()
+	await get_tree().create_timer(0.1).timeout
+	expect(results == [true, false, false] and arrivals.size() == 1,
+		"Cancelling a tween or freeing the card should release the wait without reporting arrival.")
+
+	var discard := _pile(root)
+	for i in 3:
+		_move_through_hand(Card.new(), hand, discard)
+	hand.card_move_duration = 0
+	hand.arrange(0)
+	await get_tree().process_frame
+	expect(hand.cards == [second] and discard.get_card_count() == 3,
+		"Resuming chained transfers during layout skipped a card or tried to reparent while the hand was busy.")
+	root.queue_free()
+	await get_tree().process_frame
+
+
+func _move_through_hand(card: Card, hand: CardHand, pile: CardPile) -> void:
+	if await card.move_to(hand):
+		await card.move_to(pile)
+
+
+func _reactive_card_size() -> void:
+	var root := Node.new()
+	add_child(root)
+	var pile := _pile(root)
+	var hand := CardHand.new()
+	hand.shape = LineShape.new()
+	hand.card_move_duration = 0
+	root.add_child(hand)
+	var card := _card(pile)
+	var face := card.get_layout()
+	card.move_to(hand)
+	var clicks: Array[Card] = []
+	card.card_clicked.connect(func(clicked: Card): clicks.append(clicked))
+	face.card_size = Vector2i(140, 200)
+	await get_tree().process_frame
+	expect(card.size == Vector2(140, 200) and card.pivot_offset == Vector2(70, 100),
+		"Growing a face after reparenting should update the button and pivot.")
+	var edge := card.global_position + Vector2(130, 190)
+	_click_at(edge)
+	expect(clicks == [card], "The new area of a larger card should be clickable.")
+
+	card.move_to(pile)
+	card.move_to(hand)
+	face.card_size = Vector2i(70, 98)
+	await get_tree().process_frame
+	expect(card.size == Vector2(70, 98) and card.custom_minimum_size == card.size and face.size == card.size,
+		"A previous minimum size prevented the card from shrinking.")
+	expect(card.center_pos == Vector2(35, 49) and card.pivot_offset == card.center_pos
+		and card.position == hand.get_card_target_position(card), "Resizing left stale drag or layout coordinates.")
+	_click_at(edge)
+	expect(clicks == [card], "The old bounds of a smaller card should stop accepting clicks.")
+	face.card_size = Vector2i(180, 240)
+	card.flip()
+	await get_tree().process_frame
+	expect(card.get_layout() != face and card.size == Vector2(card.get_layout().card_size),
+		"Flipping the card should adopt the new face's initial size.")
+	root.queue_free()
+	await get_tree().process_frame
+
+
 func _preview_card_input() -> void:
-	var pile := PreviewPile.new()
+	var pile := ClickablePile.new()
 	pile.size = Vector2(100, 120)
 	pile.show_cards = true
+	pile.click_when_empty = true
 	add_child(pile)
 	pile.card_move_duration = 0
 	var lower := _card(pile)
@@ -104,7 +264,7 @@ func _preview_card_input() -> void:
 	var clicks: Array[Card] = []
 	pile.clicked.connect(func(): clicks.append(pile.peek_top()))
 	await get_tree().process_frame
-	_click_pile()
+	_click_at(Vector2(20, 20))
 	expect(clicks == [top] and get_viewport().gui_get_focus_owner() == top, "The top card should receive the preview click and focus.")
 	expect(top.undraggable and lower.disabled, "Preview input should leave the top card fixed and lower cards disabled.")
 	var accept := InputEventAction.new()
@@ -115,7 +275,7 @@ func _preview_card_input() -> void:
 	get_viewport().push_input(accept)
 	expect(clicks == [top, top], "The focused card should open the preview with ui_accept.")
 	pile.click_enabled = false
-	_click_pile()
+	_click_at(Vector2(20, 20))
 	expect(clicks == [top, top], "Disabling preview input should disable the card button.")
 	var hand := CardHand.new()
 	hand.shape = LineShape.new()
@@ -124,16 +284,27 @@ func _preview_card_input() -> void:
 	top.move_to(hand, Card.MoveConfig.new(0))
 	expect(not top.undraggable and top.mouse_filter == Control.MOUSE_FILTER_STOP, "Moving a preview card to a hand should restore input.")
 	pile.click_enabled = true
-	_click_pile()
+	_click_at(Vector2(20, 20))
 	expect(clicks == [top, top, lower], "The newly exposed top card should receive the next preview click.")
+	lower.move_to(hand, Card.MoveConfig.new(0))
+	_click_at(Vector2(20, 20))
+	expect(clicks == [top, top, lower, null] and pile.has_focus(), "An empty clickable pile should receive the click itself.")
+	accept.pressed = true
+	get_viewport().push_input(accept)
+	accept.pressed = false
+	get_viewport().push_input(accept)
+	expect(clicks == [top, top, lower, null, null], "A focused empty pile should respond to ui_accept.")
+	pile.click_enabled = false
+	_click_at(Vector2(20, 20))
+	expect(clicks.size() == 5, "Disabling pile input should also disable empty-pile clicks.")
 	pile.queue_free()
 	hand.queue_free()
 	await get_tree().process_frame
 
 
-func _click_pile() -> void:
+func _click_at(position: Vector2) -> void:
 	var click := InputEventMouseButton.new()
-	click.position = Vector2(20, 20)
+	click.position = position
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	get_viewport().push_input(click, true)
@@ -168,6 +339,15 @@ func _transfers() -> void:
 	expect(moved == 2 and target.is_empty() and source.cards == [b, c, a], "Indexed bulk transfer order/count mismatch.")
 	for card in source.cards:
 		expect(card.get_parent() == source, "Parent and card registry disagree.")
+	var custom_moved: Array[Card] = []
+	var config := Card.MoveConfig.new(0)
+	config.position_callable = func(card: Card, target_position: Vector2, _duration: float) -> Tween:
+		custom_moved.append(card)
+		card.position = target_position
+		return null
+	await source.move_cards_to([b, c], target, config)
+	target.arrange(0)
+	expect(custom_moved == [b, c], "Batch positioning should run each custom move exactly once.")
 	root.queue_free()
 	await get_tree().process_frame
 
@@ -181,16 +361,16 @@ func _slots() -> void:
 	var ca := _card(a)
 	var cb := _card(b)
 	a.lock()
-	expect(not await a.swap_with(b), "Locked slot accepted swap.")
+	expect(not a.swap_with(b), "Locked slot accepted swap.")
 	a.unlock()
 	b.reject = true
-	expect(not await a.swap_with(b), "Slot swap bypassed target conditions.")
+	expect(not a.swap_with(b), "Slot swap bypassed target conditions.")
 	expect(a.get_card() == ca and b.get_card() == cb, "Rejected swap mutated cards.")
 	b.reject = false
 	events.clear()
 	a.card_removed.connect(func(_card, _index): events.append("removed"))
 	a.card_added.connect(func(_card, _index): events.append("added"))
-	expect(await a.swap_with(b), "Valid slot swap failed.")
+	expect(a.swap_with(b), "Valid slot swap failed.")
 	expect(a.get_card() == cb and b.get_card() == ca, "Slot swap did not exchange ownership.")
 	expect(events == ["removed", "added"], "Public slot swap omitted transfer signals.")
 	a.reject = true
@@ -314,6 +494,8 @@ func _interaction() -> void:
 	await get_tree().create_timer(0.06).timeout
 	expect(not a.disabled and not b.disabled, "Transfer did not restore hand interaction.")
 	expect(a.get_node(a.focus_next) == b, "Hand focus chain does not follow card order.")
+	var clicks: Array[Card] = []
+	a.card_clicked.connect(func(card: Card): clicks.append(card))
 	a.grab_focus()
 	a._on_button_down()
 	a.hovered = true
@@ -322,6 +504,7 @@ func _interaction() -> void:
 	b._on_mouse_entered()
 	expect(a.has_focus() and a.is_processing(), "Pointer exit or another card stole focus during a press.")
 	a._on_button_up()
+	expect(clicks.is_empty(), "A button release without a completed press should not click a card.")
 	a.release_focus()
 	expect(not a.is_processing(), "Released unfocused card kept processing.")
 	a.name = "A"
@@ -384,9 +567,15 @@ func _motion_and_navigation() -> void:
 	await get_tree().create_timer(0.08).timeout
 	expect(a.scale.is_equal_approx(Vector2(2, 2)) and is_equal_approx(a.rotation_degrees, 30.0),
 		"Scale/rotation motion did not reach its target")
+	expect(a._motion._scale_tween == null and a._motion._rotation_tween == null,
+		"Finished transform tweens should be released.")
+	a.tween_scale(Vector2.ONE, 1.0)
+	a.tween_rotation(0, 1.0)
+	a.tween_position(Vector2.ZERO, 1.0)
 	a.kill_all_tweens()
-	expect(a._pos_tween == null and a._scale_tween == null and a._rotation_tween == null,
+	expect(a._motion._pos_tween == null and a._motion._scale_tween == null and a._motion._rotation_tween == null,
 		"Motion cancellation retained tween state")
+
 	root.queue_free()
 	await get_tree().process_frame
 
@@ -429,24 +618,73 @@ func _solitaire_interrupted_undo() -> void:
 	await get_tree().process_frame
 
 
-func _solitaire_rejected_drop() -> void:
+func _solitaire_stack_drop() -> void:
 	var root := Node.new()
 	add_child(root)
-	var hand_script = load("res://examples/solitaire/solitaire_hand.gd")
-	var source = hand_script.new()
-	var foundation = hand_script.new()
-	foundation.hand_type = 1 # SUIT_MATCH: an empty foundation requires an Ace.
-	root.add_child(source)
-	root.add_child(foundation)
-	var data := StandardCardResource.new()
-	data.value = 13
-	var card := Card.new(data)
-	card.move_to(source, Card.MoveConfig.new(0.0))
-	events.clear()
-	foundation.card_dropped_from_drag.connect(func(_source, _target, _cards, _index, _flipped): events.append("undo"))
-	source.card_dropped_from_drag.connect(func(_source, _target, _cards, _index, _flipped): events.append("undo"))
-	foundation._on_mat_card_dropped(card)
-	source._on_mat_card_dropped(card)
-	expect(events.is_empty() and card.get_parent() == source, "Rejected/self Solitaire drop created an undo record.")
+	var source := SolitaireHand.new()
+	var target := SolitaireHand.new()
+	for hand in [source, target]:
+		hand.hand_type = SolitaireHand.type.COLOR_MATCH
+		hand.shape = LineShape.new()
+		hand.auto_update = false
+		root.add_child(hand)
+	var hidden := _card(source)
+	hidden.is_front_face = false
+	var king_data := StandardCardResource.new()
+	king_data.value = 13
+	king_data.card_suit = StandardCardResource.Suit.SPADE
+	var king := Card.new(king_data)
+	king.move_to(source, Card.MoveConfig.new(0))
+	var queen_data := StandardCardResource.new()
+	queen_data.value = 12
+	queen_data.card_suit = StandardCardResource.Suit.HEART
+	var queen := Card.new(queen_data)
+	queen.move_to(source, Card.MoveConfig.new(0))
+	source.auto_update = true
+	target.auto_update = true
+	source.apply_rules()
+
+	var undo := SolitaireUndo.new()
+	root.add_child(undo)
+	source.run_moved.connect(
+		func(from: CardContainer, to: SolitaireHand, group: Array[Card], index: int, flipped: Card):
+			undo.record_card_move(group, from, index, to, flipped)
+	)
+	source._on_holding_card(king)
+	expect(source.get_drag_stack() == [king, queen], "Stack drag should carry the entire exposed run.")
+
+	var mat := CardMat.new()
+	root.add_child(mat)
+	target.drop_area = mat
+	target.set_solitaire_signals()
+	target.max_cards = 1
+	_drop_on_mat(mat, king)
+	source._on_mat_card_dropped(source, source.get_drag_stack())
+	expect(source.cards == [hidden, king, queen] and target.is_empty() and not undo.can_undo(),
+		"Rejected stack drops must leave every card and the undo history unchanged.")
+	target.max_cards = 2
+	king.move_to(target)
+	expect(target.is_empty(), "Moving only the lead card must not split an active stack drag.")
+
+	target.card_added.connect(func(_added: Card, _index: int):
+		expect(source.cards == [hidden] and target.cards == [king, queen],
+			"Group notifications should observe the entire committed move.")
+	)
+	_drop_on_mat(mat, king)
+	source._finish_card_drop()
+	expect(target.cards == [king, queen] and hidden.is_front_face and not queen.disabled,
+		"A legal drop should transfer the whole run and reveal the newly exposed card.")
+	expect(undo.can_undo(), "A committed stack should create an undo record.")
+	await undo.undo()
+	expect(source.cards == [hidden, king, queen] and target.is_empty() and not hidden.is_front_face,
+		"Stack undo should restore order and the original face.")
 	root.queue_free()
 	await get_tree().process_frame
+
+
+
+func _drop_on_mat(mat: CardMat, lead: Card) -> void:
+	mat._on_holding_card(lead)
+	mat._card_currently_over = lead
+	mat._card_over = true
+	mat._on_card_dropped()

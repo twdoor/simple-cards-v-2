@@ -4,7 +4,7 @@ A UI-based card system for **Godot 4.7.2+**. Build card games with draggable car
 
 ![Cards in the Balatro example](github/assets/balatro_example_new.gif)
 
-Simple Cards handles card presentation and interaction. Your game scripts define rules, scoring, turns, and win conditions. Multiplayer synchronization is optional and **experimental**.
+Simple Cards handles card presentation and interaction. Your game scripts define rules, scoring, turns, and win conditions. For multiplayer, the optional **experimental** `CardTable` helper captures and restores card state. Your game owns networking.
 
 ## Try the examples
 
@@ -14,9 +14,9 @@ Open `project.godot` in Godot, let the import finish, then open one of these sce
 | --- | --- | --- |
 | Balatro style | [BalatroExample.tscn](examples/balatro/BalatroExample.tscn) | Selection, sorting, modifiers, draw/discard, and pile previews |
 | Solitaire | [SolitaireExample.tscn](examples/solitaire/SolitaireExample.tscn) | Stacking rules, custom transfers, and undo |
-| Multiplayer Macau | [p2p_macau.tscn](examples/multiplayer/p2p_macau.tscn) | Trusted peer-to-peer play for 2–6 players |
+| Multiplayer Macau | [macau.tscn](examples/multiplayer/macau.tscn) | Host-run rules, private hands, and snapshot updates for 2–6 players |
 
-For Macau, run multiple instances, host in one, join from the others, then press **Start** on the host. See the [multiplayer guide](github/MULTIPLAYER.md) for rules and visibility limitations.
+For Macau, run multiple instances, host in one, join from the others, then press **Start** on the host. See the [multiplayer guide](github/MULTIPLAYER.md) for the rules and snapshot example.
 
 The shared [standard deck](examples/cards/standard_deck/) contains 52 card resources, a deck definition, and front/back layouts. For a published game using the addon, try [G.U.I](https://twdoor.itch.io/gui).
 
@@ -52,8 +52,7 @@ Keep game rules in your own controllers. Use the public transfer APIs so contain
 | Make my first card | [Getting started](github/GETTING_STARTED.md) |
 | Design faces, previews, and shader effects | [Card layouts](github/LAYOUTS.md) |
 | Look up properties, methods, and signals | [API reference](github/API.md) |
-| Add built-in multiplayer | [Multiplayer](github/MULTIPLAYER.md) |
-| Integrate my own network transport | [Custom multiplayer](github/CUSTOM_MULTIPLAYER.md) |
+| Connect a card table to my game’s networking | [Multiplayer and snapshots](github/MULTIPLAYER.md) |
 | Understand or extend the addon | [Architecture](github/ARCHITECTURE.md) |
 | Run regression checks | [Validation](github/VALIDATION.md) |
 | Package and verify a release | [Releasing](github/RELEASING.md) |

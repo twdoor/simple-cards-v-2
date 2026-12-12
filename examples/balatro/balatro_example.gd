@@ -11,7 +11,7 @@
 ## - PlayedHand: staging area for played cards (line shape)
 extends CanvasLayer
 
-const PreviewPile = preload("res://examples/balatro/preview_pile.gd")
+const ClickablePile = preload("res://examples/cards/clickable_pile.gd")
 
 @export var deck: CardDeck
 @export var use_stagger_draw: bool = true
@@ -23,8 +23,8 @@ const PreviewPile = preload("res://examples/balatro/preview_pile.gd")
 @onready var combo_label: Label = $ComboLabel
 
 
-@onready var draw: PreviewPile = %Draw
-@onready var discard: PreviewPile = %Discard
+@onready var draw: ClickablePile = %Draw
+@onready var discard: ClickablePile = %Discard
 
 @onready var gold_button: Button = %GoldButton
 @onready var silv_button: Button = %SilvButton
@@ -154,7 +154,7 @@ func _on_play_button() -> void:
 	balatro_hand.clear_selected()
 
 	if use_stagger_draw:
-		await balatro_hand.move_cards_to(cards_to_play, played_hand, Card.MoveConfig.new(-1, -1, stagger_delay))
+		await balatro_hand.move_cards_to(cards_to_play, played_hand, null, stagger_delay)
 	else:
 		balatro_hand.move_cards_to(cards_to_play, played_hand)
 
@@ -184,15 +184,15 @@ func deal() -> void:
 
 	var pile_size: int = draw.get_card_count()
 	var stagger: float = stagger_delay if use_stagger_draw else 0.0
-	var deal_config := Card.MoveConfig.new(-1, -1, stagger)
+	var deal_config := Card.MoveConfig.new()
 	deal_config.face = Card.MoveFace.FRONT
 
 	if pile_size >= to_deal:
-		await draw.deal_to(balatro_hand, to_deal, deal_config)
+		await draw.deal_to(balatro_hand, to_deal, deal_config, stagger)
 	else:
 		var overflow := to_deal - pile_size
 		if pile_size > 0:
-			await draw.deal_to(balatro_hand, pile_size, deal_config)
+			await draw.deal_to(balatro_hand, pile_size, deal_config, stagger)
 
 		var recycle_config := Card.MoveConfig.new(0)
 		recycle_config.face = Card.MoveFace.BACK
@@ -201,7 +201,7 @@ func deal() -> void:
 
 		var new_pile_size := draw.get_card_count()
 		if new_pile_size > 0:
-			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), deal_config)
+			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), deal_config, stagger)
 
 	draw_finished.emit()
 
@@ -274,7 +274,7 @@ func _set_interaction_enabled(enabled: bool) -> void:
 
 #region Preview Functions
 
-func _on_pile_clicked(pile: PreviewPile) -> void:
+func _on_pile_clicked(pile: ClickablePile) -> void:
 	if preview_visible and current_preview_pile == pile:
 		_close_preview()
 		return

@@ -199,6 +199,11 @@ func _disconnect_card_signals(card: Card) -> void:
 		card.card_clicked.disconnect(_handle_clicked_card)
 
 
+func _restore_card_state(card: Card) -> void:
+	if card in _drag_followers:
+		card.disabled = false
+
+
 func _on_card_focused(card: Card) -> void:
 	if _dragged_card != null: return
 	card.z_index = 900
@@ -214,7 +219,6 @@ func _on_card_dropped() -> void:
 
 
 func _finish_card_drop() -> void:
-	var had_followers = not _drag_followers.is_empty()
 	var followers_copy: Array[Card] = _drag_followers.duplicate()
 	var lead_card = _dragged_card
 
@@ -222,14 +226,10 @@ func _finish_card_drop() -> void:
 		_sync_card_child_order()
 		cards_reordered.emit(cards)
 		_handle_reordered_cards(cards)
-		var net = _get_network_manager()
-		if net and net.should_route_container_order(self):
-			net.request_reorder(self, cards)
-		elif net and net.should_broadcast_local_action():
-			net.bump_revision_and_broadcast(-1.0)
 
 	for follower in _drag_followers:
-		follower.disabled = false
+		if cards.has(follower):
+			follower.disabled = false
 
 	_drag_followers.clear()
 	_follower_shape_offsets.clear()
@@ -245,12 +245,6 @@ func _finish_card_drop() -> void:
 	for follower in followers_copy:
 		if cards.has(follower):
 			_start_card_idle(follower, card_move_duration)
-
-	if had_followers and lead_card and lead_card.get_parent() != self:
-		var target = lead_card.get_parent()
-		if target is CardContainer:
-			for follower in followers_copy:
-				follower.move_to(target)
 
 
 func _on_holding_card(card: Card) -> void:
@@ -339,6 +333,10 @@ func get_drag_stack() -> Array[Card]:
 	var stack: Array[Card] = [_dragged_card]
 	stack.append_array(_drag_followers)
 	return stack
+
+
+func _is_dragging_stack(card: Card) -> bool:
+	return _dragged_card == card and not _drag_followers.is_empty()
 
 #endregion
 

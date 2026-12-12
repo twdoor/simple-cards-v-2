@@ -16,15 +16,15 @@ static func setup(card: Card) -> void:
 
 	card._layout = card._editor_create_layout(layout_id)
 	if not card._layout:
-		card.size = Card.EDITOR_DEFAULT_SIZE
 		card.custom_minimum_size = Card.EDITOR_DEFAULT_SIZE
+		card.size = Card.EDITOR_DEFAULT_SIZE
 		card.pivot_offset = Card.EDITOR_DEFAULT_SIZE / 2.0
 		return
 
 	var card_size := get_layout_size(card._layout)
 
-	card.size = card_size
 	card.custom_minimum_size = card_size
+	card.size = card_size
 	card.pivot_offset = card.size / 2.0
 	card.self_modulate.a = 0
 

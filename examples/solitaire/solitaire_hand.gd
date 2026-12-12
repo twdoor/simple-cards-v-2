@@ -7,7 +7,7 @@
 ##
 ## Supports multi-card drag on COLOR_MATCH piles: grabbing a face-up card
 ## mid-tableau drags the entire valid sequence below it as a visual stack.
-## Drop targets receive the full stack via [method get_drag_stack].
+## CardMat supplies the full stack to the drop target.
 ##
 ## Set hand_type and optionally drop_area in the inspector,
 ## then call set_solitaire_signals() during setup.
@@ -17,9 +17,8 @@ class_name SolitaireHand extends CardHand
 ## Emitted when a card is clicked. The main scene handles finding the right destination.
 signal go_to_pile(origin_hand: SolitaireHand, card: Card)
 
-## Emitted after a card is dropped onto this hand via drag-and-drop.
-## Carries pre-move state so the undo system can record the action.
-signal card_dropped_from_drag(
+## Emitted after this hand moves a run to another pile.
+signal run_moved(
 	source: CardContainer,
 	target: SolitaireHand,
 	cards: Array[Card],
@@ -44,8 +43,8 @@ func set_solitaire_signals() -> void:
 		drop_area.card_dropped.connect(_on_mat_card_dropped)
 
 
-## When [code]true[/code], card interactability and face state are updated after every
-## layout change. Set to [code]false[/code] during animated dealing, then call
+## When [code]true[/code], card interaction updates on entry and exposed cards
+## flip on removal. Set to [code]false[/code] during animated dealing, then call
 ## [method apply_rules] when finished.
 var auto_update: bool = true
 
@@ -55,90 +54,96 @@ func _container_ready() -> void:
 	super._container_ready()
 
 
-## After any layout change, update which cards are interactable.
-## SIMPLE/SUIT_MATCH: only the top card is enabled.
-## COLOR_MATCH: face-up cards are interactive, face-down cards are locked.
-func _on_card_modified() -> void:
-	if cards.is_empty():
-		return
-
-	match hand_type:
-		type.SIMPLE, type.SUIT_MATCH:
-			for card in cards:
-				card.disabled = true
-			cards.back().disabled = false
-			cards.back().is_front_face = true
-		type.COLOR_MATCH:
-			for card in cards:
-				card.undraggable = !card.is_front_face
-				card.disabled = !card.is_front_face
-			cards.back().is_front_face = true
-			cards.back().undraggable = false
-			cards.back().disabled = false
-
-
-## Manually applies pile rules. Call after dealing with [member auto_update] off.
+## Reveals the exposed card and updates input after a deal, removal, or undo.
 func apply_rules() -> void:
-	_on_card_modified()
+	if not cards.is_empty():
+		cards.back().is_front_face = true
+		_update_card_input()
 
 
-## Fires _on_card_modified after every layout recomputation (if auto_update is on).
-func _compute_layout() -> void:
-	super._compute_layout()
+func _update_card_input() -> void:
+	var top := get_card_at(-1)
+	for card in cards:
+		var interactive := card.is_front_face if hand_type == type.COLOR_MATCH else card == top
+		card.disabled = not interactive
+		if hand_type == type.COLOR_MATCH:
+			card.undraggable = not interactive
+
+
+func _handle_card_added(_card: Card, _index: int) -> void:
 	if auto_update:
-		_on_card_modified()
+		_update_card_input()
+
+
+func _handle_card_removed(_card: Card, _index: int) -> void:
+	if auto_update:
+		apply_rules()
 
 
 #region Pile Drag
 
-## Solitaire: only COLOR_MATCH piles drag stacks,
-## and only face-up cards forming a valid alternating sequence are companions.
-func _get_drag_companions(card: Card) -> Array[Card]:
-	if hand_type != type.COLOR_MATCH: return []
-	if not card.is_front_face: return []
+## Returns a legal face-up run from the selected card through the top card.
+func get_run(card: Card) -> Array[Card]:
+	var index := get_card_index(card)
+	if index < 0 or not card.is_front_face:
+		return []
+	if index == cards.size() - 1:
+		return [card]
+	if hand_type != type.COLOR_MATCH:
+		return []
 
-	var idx = cards.find(card)
-	var result: Array[Card] = []
-	var prev = card
-	for follower in cards.slice(idx + 1):
-		if not follower.is_front_face: break
-		if not _is_valid_follow(prev, follower): break
-		result.append(follower)
-		prev = follower
-	return result
+	var run := cards.slice(index)
+	for i in range(1, run.size()):
+		if not run[i].is_front_face or not _is_valid_follow(run[i - 1], run[i]):
+			return []
+	return run
+
+
+func _get_drag_companions(card: Card) -> Array[Card]:
+	return get_run(card).slice(1)
+
 
 #endregion
 
 
 #region Drop Handling
 
-## Called when a card is dropped on this hand's CardMat.
-## Conditions are checked automatically by [method Card.move_to].
-## Captures pre-move state for the undo system before executing the move.
-func _on_mat_card_dropped(card: Card) -> void:
-	var source_hand: CardContainer = card.get_parent()
-	if source_hand == self or not can_accept_card(card):
-		return
+func _on_mat_card_dropped(source: CardContainer, group: Array[Card]) -> void:
+	if source is SolitaireHand:
+		source.move_run_to(group, self)
 
-	var src_idx: int = source_hand.cards.find(card) if source_hand is CardContainer else -1
-	var drag_stack: Array[Card] = source_hand.get_drag_stack() if source_hand is CardHand else [card]
-	if drag_stack.is_empty():
-		drag_stack = [card]
 
-	var flip_card: Card = null
-	if source_hand is SolitaireHand and src_idx > 0:
-		var candidate: Card = source_hand.cards[src_idx - 1]
-		if not candidate.is_front_face:
-			flip_card = candidate
+## Moves a run and records the card that actually flipped after it left.
+func move_run_to(group: Array[Card], target: SolitaireHand) -> bool:
+	if group.is_empty() or group != get_run(group.front()):
+		return false
+	var source_index := get_card_index(group.front())
+	var exposed := cards[source_index - 1] if source_index > 0 else null
+	var was_hidden: bool = exposed != null and not exposed.is_front_face
 
-	card.move_to(self)
+	if not move_group_to(group, target):
+		return false
 
-	card_dropped_from_drag.emit(source_hand, self, drag_stack, src_idx, flip_card)
+	var flipped: Card = exposed if was_hidden and exposed.is_front_face else null
+	run_moved.emit(self, target, group, source_index, flipped)
+	return true
+
 
 #endregion
 
 
 #region Validation
+
+func _check_group_conditions(group: Array[Card]) -> bool:
+	if not can_accept_card(group.front()):
+		return false
+	if group.size() > 1 and hand_type != type.COLOR_MATCH:
+		return false
+	for i in range(1, group.size()):
+		if not _is_valid_follow(group[i - 1], group[i]):
+			return false
+	return true
+
 
 ## Hooks solitaire rules into CardContainer's acceptance check.
 ## This makes [method Card.move_to] respect pile rules automatically.
@@ -186,10 +191,6 @@ func _is_valid_follow(after_card: Card, card: Card) -> bool:
 			return cond_1 and cond_4
 	return false
 
-
-## Checks if two cards form a valid consecutive pair. Used to validate stack moves.
-func check_cards_form_sequence(card1: Card, card2: Card) -> bool:
-	return _is_valid_follow(card1, card2)
 
 #endregion
 

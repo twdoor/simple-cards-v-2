@@ -6,10 +6,18 @@
 
 - **Deck Setup**. `CardDeckManager.starting_face` sets the face of newly created cards and defaults to face down.
 - **Pile Previews**. In the Balatro example, clicking the top card of the draw or discard pile opens its preview.
+- **Solitaire Stock**. Click the top stock card to draw or the empty stock pile to recycle the waste.
 - **Solitaire Undo**. Tableau cards reveal correctly when a layout update interrupts an undo animation.
+- **Bulk Transfers**. Deals select their cards at the start. Staggered transfers settle each card as it arrives, so other moves can settle normally during the delay.
+- **Movement**. `await card.move_to(target)` returns `true` on arrival and `false` on rejection or cancellation. Rearranging the container during a move preserves its wait and emits `move_completed` once at the updated destination.
+- **Card Lifecycle**. Clickable bounds and pivots follow the active face as it grows, shrinks or changes after a transfer. Focus animations skip layouts that have left the scene.
 
 ### Breaking Changes
 
+- **Custom Movement**. Return the animation's `Tween` from `Card.MoveConfig.position_callable` or `null` for an instant move. Remove manual `move_completed` emissions. The card now handles completion.
+- **Multiplayer**. Replaced built-in network managers, automatic RPC routing and ownership settings with [CardTable snapshots](MULTIPLAYER.md). Card operations always run locally. Games supply named containers, visibility rules and local resource definitions. The renamed `macau.tscn` example handles its own ENet connection and host decisions.
+- **Move Configuration**. `Card.MoveConfig.new()` accepts duration and insertion index. Pass stagger and batching to the bulk operation, for example `source.deal_to(target, count, config, 0.1)`.
+- **Stack Drops**. `CardMat.card_dropped` now supplies the source container and the full dragged group. Drop handlers can use `source.move_group_to(group, target)` to accept or reject the full group. `CardHand` no longer moves followers after a lead-card transfer.
 - **Viewport Layout**. `CardViewportLayout`, its starter scene, and the alpha conversion shader moved to `examples/cards/viewport_layout`. Copy that folder into projects that use viewport layouts and update references to the old resource paths. The editor discovers the class like any other `CardLayout` subclass.
 - **Card Faces During Transfers**. Removed `CardPile.face_up`. Cards keep their current face when transferred to any container. Set `Card.MoveConfig.face` to `Card.MoveFace.FRONT` or `Card.MoveFace.BACK` when a deal or transfer should change the face.
 

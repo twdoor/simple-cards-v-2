@@ -9,11 +9,8 @@ class_name CardResource extends Resource
 ##If valid, the layout will be used instead of the default front layout.
 @export var front_layout_name: StringName = ""
 @export var back_layout_name: StringName = ""
-@export_group("Multiplayer (Experimental)")
-## Stable resource ID used when synchronizing visible card data.
-## @experimental: Multiplayer support may change before it is considered stable.
-@export var network_resource_id: StringName = &""
-@export_group("")
+## Optional key for restoring this card definition. Defaults to its saved resource path.
+@export var definition_id: StringName = &""
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -23,57 +20,36 @@ func _validate_property(property: Dictionary) -> void:
 		property.hint_string = options
 
 
-## Returns this resource's stable network ID.
-## Defaults to [member resource_path] so peers can load the same local resource.
-## @experimental: Multiplayer support may change before it is considered stable.
-func get_network_resource_id() -> StringName:
-	if not network_resource_id.is_empty():
-		return network_resource_id
-	if not resource_path.is_empty():
-		return StringName(resource_path)
-	return StringName(str(get_instance_id()))
+## Identifies a template that may be shared by multiple live cards.
+func get_definition_id() -> StringName:
+	return definition_id if not definition_id.is_empty() else StringName(resource_path)
 
 
-## Serializes exported/stored Variant-safe values for network transfer.
-## Object, Resource, RID, Callable, Signal, and nested values containing them are skipped.
-## @experimental: Multiplayer support may change before it is considered stable.
-func to_network_data(_for_peer_id: int = 0) -> Dictionary:
-	var data: Dictionary = {}
-	for property in get_property_list():
-		var name := String(property.get("name", ""))
-		if name.is_empty() or name.begins_with("_"):
-			continue
-		if name in ["script", "resource_path", "resource_name", "resource_scene_unique_id", "resource_local_to_scene", "network_resource_id"]:
-			continue
-		var usage := int(property.get("usage", 0))
-		if (usage & PROPERTY_USAGE_STORAGE) == 0:
-			continue
-		var value = get(name)
-		if _is_network_safe_value(value):
-			data[name] = value
-	return data
+## Override to select the fields a visible card contributes to a snapshot.
+func to_snapshot_data() -> Dictionary:
+	var data := {}
+	for key in _snapshot_properties():
+		var value = get(key)
+		if _is_snapshot_value(value):
+			data[key] = value
+	return data.duplicate(true)
 
 
-## Applies data produced by [method to_network_data].
-## @experimental: Multiplayer support may change before it is considered stable.
-func apply_network_data(data: Dictionary) -> void:
-	var allowed := _get_network_property_names()
-	for key in data.keys():
-		var name := String(key)
-		if not allowed.has(name):
-			continue
-		var value = data[key]
-		if _is_network_safe_value(value):
-			set(name, value)
+## Restores the fields written by [method to_snapshot_data] on a local copy.
+func apply_snapshot_data(data: Dictionary) -> void:
+	var allowed := _snapshot_properties()
+	for key in data:
+		if allowed.has(key) and _is_snapshot_value(data[key]):
+			set(key, data[key])
 
 
-func _get_network_property_names() -> Dictionary:
+func _snapshot_properties() -> Dictionary:
 	var result: Dictionary = {}
 	for property in get_property_list():
 		var name := String(property.get("name", ""))
 		if name.is_empty() or name.begins_with("_"):
 			continue
-		if name in ["script", "resource_path", "resource_name", "resource_scene_unique_id", "resource_local_to_scene", "network_resource_id"]:
+		if name in ["script", "resource_path", "resource_name", "resource_scene_unique_id", "resource_local_to_scene", "definition_id"]:
 			continue
 		var usage := int(property.get("usage", 0))
 		if (usage & PROPERTY_USAGE_STORAGE) != 0:
@@ -81,7 +57,7 @@ func _get_network_property_names() -> Dictionary:
 	return result
 
 
-func _is_network_safe_value(value, depth: int = 0) -> bool:
+func _is_snapshot_value(value, depth: int = 0) -> bool:
 	if depth > 8:
 		return false
 
@@ -100,18 +76,18 @@ func _is_network_safe_value(value, depth: int = 0) -> bool:
 			return true
 		TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_STRING_ARRAY:
 			return true
-		TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_COLOR_ARRAY:
+		TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_VECTOR4_ARRAY, TYPE_PACKED_COLOR_ARRAY:
 			return true
 		TYPE_ARRAY:
 			for item in value:
-				if not _is_network_safe_value(item, depth + 1):
+				if not _is_snapshot_value(item, depth + 1):
 					return false
 			return true
 		TYPE_DICTIONARY:
 			for key in value.keys():
-				if not _is_network_safe_value(key, depth + 1):
+				if not _is_snapshot_value(key, depth + 1):
 					return false
-				if not _is_network_safe_value(value[key], depth + 1):
+				if not _is_snapshot_value(value[key], depth + 1):
 					return false
 			return true
 		_:

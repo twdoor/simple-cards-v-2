@@ -25,7 +25,7 @@ one of these user arguments after `--`:
 - `--case=solitaire`: draw/undo, a legal three-card mouse drag/drop/undo, stock
   recycle, and recycle undo.
 - `--case=macau-host` and `--case=macau-client` in two processes: start/deal,
-  private hands, disconnect, reconnect, and a new match with a fresh snapshot.
+  private hands, play rejection, client play, disconnect, reconnect, snapshot refresh and draw.
 
 For example:
 

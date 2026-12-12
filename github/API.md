@@ -2,8 +2,6 @@
 
 [Documentation](../README.md#documentation) · [Getting started](GETTING_STARTED.md)
 
-> **Experimental:** The multiplayer API is available for testing, but its class names, command payloads, visibility rules, and helper methods may change before it is considered stable.
-
 ### <img src="assets/icon_card.png"> Card
 
 A draggable button control that represents a single card.
@@ -14,8 +12,7 @@ A draggable button control that represents a single card.
 | --- | --- | --- |
 | `card_data` | `CardResource` | The resource containing card data |
 | `undraggable` | `bool` | If `true`, disables dragging (click still works) |
-| `network_id` | `StringName` | **Experimental multiplayer.** Stable ID used by `CardNetworkManager`; scene cards use deterministic path IDs and runtime cards use opaque session IDs |
-| `network_owner_peer_id` | `int` | **Experimental multiplayer.** Peer allowed to command this card in network mode. `0` means no card-specific owner |
+| `card_id` | `StringName` | Stable ID of this live card. Generated on first use. You can assign your own unique ID before capturing a table. |
 | `holding` | `bool` | `true` when card is being dragged |
 | `focused` | `bool` | `true` when card has focus |
 | `hovered` | `bool` | `true` when card is hovered |
@@ -43,14 +40,14 @@ A draggable button control that represents a single card.
 | `card_unfocused` | - | Emitted when card loses focus |
 | `layout_changed` | `layout_name: StringName` | Emitted when layout switches |
 | `card_data_changed` | `new_data: CardResource` | Emitted when card_data is set |
-| `move_completed` | `card: Card` | Emitted when `move_to()` finishes |
+| `move_completed` | `card: Card` | Emitted once on arrival, including instant moves. Rejected or cancelled transfers emit nothing. |
 
 #### Methods
 
 ```gdscript
 # Move this card to a CardContainer (hand, pile, or slot)
-# Handles reparenting, registration, and animation in one call.
-func move_to(target: CardContainer, config: Card.MoveConfig = null) -> void
+# Registers immediately. Await the result to check whether the card arrived.
+func move_to(target: CardContainer, config: Card.MoveConfig = null) -> bool
 
 # Flip the card between front and back
 func flip() -> void
@@ -64,14 +61,9 @@ func get_layout() -> CardLayout
 # Refresh the current layout display
 func refresh_layout() -> void
 
-# Override this peer's displayed face without changing authoritative is_front_face.
+# Override the displayed face without changing is_front_face.
 # -1 = real face, 0 = back, 1 = front.
 func set_local_face_override(face_override: int = -1) -> void
-
-# Experimental multiplayer state helpers
-func set_network_id(id: StringName) -> void
-func get_network_state(for_peer_id: int = 0) -> Dictionary
-func apply_network_state(state: Dictionary, config: Card.MoveConfig = null) -> void
 
 # Animated transforms
 func tween_scale(desired_scale: Vector2 = Vector2.ONE, duration: float = 0.2) -> void
@@ -82,22 +74,30 @@ func tween_position(desired_position: Vector2, duration: float = 0.3, global: bo
 func kill_all_tweens() -> void
 ```
 
+Calling `card.move_to(hand)` starts the move and lets your code continue. Use
+`await card.move_to(hand)` to wait for this specific move. If another card
+joins the hand during the animation, the wait follows the updated destination.
+It returns `true` on arrival and `false` if the target rejects the card, a new
+move replaces this one, or the motion is cancelled. Direct instant moves and
+rejections resolve immediately. If `arrange(0)` snaps a pending move into
+place, the card reports arrival after the layout pass so you can safely
+start another transfer.
+
 #### Virtual Methods
 
 ```gdscript
-#Triggers at the end of the _ready() function of the card. Override if needed
+# Override to run code at the end of the card's _ready() function.
 func _card_ready() -> void
-  
 ```
-
 
 #### Example
 
 ```gdscript
 var card = Card.new(my_resource)
 
-# Move a card to a hand (animated)
-card.move_to(hand)
+# Wait until the card reaches the hand
+if not await card.move_to(hand):
+    return
 
 # Move instantly (setup/dealing)
 card.move_to(pile, Card.MoveConfig.new(0))
@@ -106,20 +106,21 @@ card.move_to(pile, Card.MoveConfig.new(0))
 var config = Card.MoveConfig.new()
 config.duration = 0.5
 config.index = 0
-card.move_to(hand, config)
+await card.move_to(hand, config)
 
 # Custom movement (e.g. arc, bezier)
 var arc_config = Card.MoveConfig.new()
-arc_config.position_callable = func(card: Card, target_pos: Vector2, dur: float):
-    var tween = card.create_tween()
-    var mid = card.position.lerp(target_pos, 0.5) + Vector2(0, -100)
+arc_config.position_callable = func(moving: Card, target_pos: Vector2, dur: float) -> Tween:
+    var tween = moving.create_tween()
+    var start = moving.position
+    var mid = start.lerp(target_pos, 0.5) + Vector2(0, -100)
     tween.tween_method(func(t):
-        var a = card.position.lerp(mid, t)
+        var a = start.lerp(mid, t)
         var b = mid.lerp(target_pos, t)
-        card.position = a.lerp(b, t)
+        moving.position = a.lerp(b, t)
     , 0.0, 1.0, dur)
-    tween.finished.connect(func(): card.move_completed.emit(card))
-card.move_to(hand, arc_config)
+    return tween
+await card.move_to(slot, arc_config)
 
 # Listen for clicks
 card.card_clicked.connect(func(c): print("Clicked: ", c.card_data))
@@ -146,17 +147,17 @@ Inner class of `Card`. Bundles movement parameters into a reusable configuration
 | --- | --- | --- | --- |
 | `duration` | `float` | `-1` | Tween duration. `-1` uses target container's default. `0` snaps instantly. |
 | `index` | `int` | `-1` | Insertion index. `-1` appends to end. |
-| `stagger` | `float` | `0.0` | Delay between cards in bulk operations. |
-| `batch` | `bool` | `false` | Defer layout computation until all cards are placed. |
 | `face` | `Card.MoveFace` | `KEEP` | Keep the current face, or set `FRONT` or `BACK` on entry. |
-| `position_callable` | `Callable` | empty | Custom movement function. Signature: `(card: Card, target_pos: Vector2, duration: float) -> void`. When set, responsible for emitting `move_completed`. |
+| `position_callable` | `Callable` | empty | `(card: Card, target_pos: Vector2, duration: float) -> Tween`. Return the animation tween or `null` to snap. The card manages cancellation and emits `move_completed`. |
 
 The target checks acceptance against the card's current state. For an accepted card, the requested face is set before layout and `card_added`. `Card.flip()` independently toggles the current face.
+
+If the container rearranges during custom movement, the card stops the old tween and calls `position_callable` again with the updated destination. Start each path at the card's current position.
 
 #### Constructor
 
 ```gdscript
-Card.MoveConfig.new(duration: float = -1, index: int = -1, stagger: float = 0.0, batch: bool = false)
+Card.MoveConfig.new(duration: float = -1, index: int = -1)
 ```
 
 ---
@@ -171,20 +172,14 @@ Abstract base class for storing card data. **Extend this class** to add your own
 | --- | --- | --- |
 | `front_layout_name` | `StringName` | Override the default front layout for this card (shown as enum dropdown) |
 | `back_layout_name` | `StringName` | Override the default back layout for this card (shown as enum dropdown) |
-| `network_resource_id` | `StringName` | **Experimental multiplayer.** Stable resource ID for multiplayer serialization. If empty, `resource_path` is used |
+| `definition_id` | `StringName` | Key shared by instances of a template. Defaults to its resource path. Assign a unique key to unsaved templates used in snapshots. |
 
-#### Network Methods
+#### Snapshot methods
 
 ```gdscript
-# Returns network_resource_id if set, otherwise resource_path.
-func get_network_resource_id() -> StringName
-
-# Serializes Variant-safe exported primitive data.
-# Object, Resource, RID, Callable, Signal, and unsafe nested values are skipped.
-func to_network_data(for_peer_id: int = 0) -> Dictionary
-
-# Applies data produced by to_network_data().
-func apply_network_data(data: Dictionary) -> void
+func get_definition_id() -> StringName
+func to_snapshot_data() -> Dictionary
+func apply_snapshot_data(data: Dictionary) -> void
 ```
 
 #### Example
@@ -224,7 +219,7 @@ Base class for card visuals. A `@tool` `Container` that renders ordinary child C
 
 | Signal | Description |
 | --- | --- |
-| `card_size_changed` | Emitted when `card_size` changes. Connected by Card to reactively update its size |
+| `card_size_changed` | The card tracks its active face across transfers, updating its clickable area, pivot and container layout when the face grows or shrinks. |
 | `layout_ready` | Emitted from `_layout_ready()` after the layout finishes its own `_ready()`-time initialization |
 | `layout_initialized` | Emitted when layout is initialized |
 | `setup_completed` | Emitted at the end of `setup()` after the card/resource references and initial display are applied |
@@ -487,10 +482,6 @@ Base class for all card containers (`CardHand`, `CardPile`, `CardSlot`). Extends
 | `card_move_duration` | `float` | Default tween duration for cards settling into position |
 | `cards_focusable` | `bool` | If `false`, all cards in this container have keyboard/controller focus disabled. Default `true` |
 | `idle_animation` | `CardAnimationResource` | Looping animation played on all cards while in this container (e.g. bobbing). Stopped per-card during drag |
-| `network_id` | `StringName` | **Experimental multiplayer.** Stable ID used by `CardNetworkManager`; empty IDs are assigned from the scene path |
-| `network_owner_peer_id` | `int` | **Experimental multiplayer.** Peer allowed to command this container in network mode. `0` means shared/public |
-| `network_visibility_policy` | `int` | **Experimental multiplayer.** Visibility policy: `PUBLIC`, `OWNER_ONLY`, `FACE_UP_PUBLIC`, or `HIDDEN` |
-| `allow_remote_commands` | `bool` | **Experimental multiplayer.** If `false`, non-server peers cannot command this container. Defaults to `false`; opt in deliberately |
 | `cards` | `Array[Card]` | Internal card array |
 
 #### Editor Preview Properties
@@ -529,27 +520,27 @@ func get_remaining_space() -> int           # -1 if unlimited
 
 # Acceptance (called by Card.move_to)
 func can_accept_card(card: Card) -> bool
+func can_accept_group(group: Array[Card]) -> bool
+func move_group_to(group: Array[Card], target: CardContainer) -> bool
 
 # Layout
 func get_card_target_position(card: Card) -> Vector2
 func get_card_target_rotation(card: Card) -> float
 func arrange(duration: float = -1) -> void
 
-# Bulk operations — batch defers layout to one arrange() call at the end (auto-enabled when duration = 0)
-func deal_to(target: CardContainer, count: int, config: Card.MoveConfig = null) -> int
-func move_cards_to(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null) -> int
-func move_all_to(target: CardContainer, config: Card.MoveConfig = null) -> int
+# Without a stagger delay, batch or zero duration defers layout until the end.
+func deal_to(target: CardContainer, count: int, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int
+func move_cards_to(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int
+func move_all_to(target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int
 func sort_cards(compare_func: Callable) -> void
-
-# Experimental multiplayer order helpers
-func get_network_card_order() -> PackedStringArray
-func apply_network_card_order(card_ids: PackedStringArray, duration: float = 0.0) -> void
 
 # Clear
 func clear_and_free() -> void       # Frees all cards
 ```
 
-In experimental server-authoritative network mode, await bulk methods to receive the accepted moved-card count. Rejected or timed-out requests return `0`.
+Bulk operations take `stagger` and `batch` after the per-card config. Staggered cards settle individually. Await the operation to get the number of cards moved.
+
+`move_group_to()` appends an ordered group and returns `true` only when the whole group is accepted. Card notifications run after both containers have updated.
 
 #### Virtual Methods
 
@@ -575,6 +566,7 @@ func _restore_card_state(card: Card) -> void
 
 # Override to add custom acceptance rules
 func _check_conditions(card: Card) -> bool
+func _check_group_conditions(group: Array[Card]) -> bool
 
 # Override for custom signal connections
 func _connect_card_signals(card: Card) -> void
@@ -588,9 +580,9 @@ func _disconnect_card_signals(card: Card) -> void
 @onready var pile: CardPile = $DrawPile
 
 func deal():
-    var config = Card.MoveConfig.new(0.3, -1, 0.1)
+    var config = Card.MoveConfig.new(0.3)
     config.face = Card.MoveFace.FRONT
-    await pile.deal_to(hand, 5, config)
+    await pile.deal_to(hand, 5, config, 0.1)
 
 func discard(card: Card):
     # Move a single card
@@ -845,9 +837,9 @@ func _handle_shuffled_pile() -> void
 @onready var hand: CardHand = $Hand
 
 func deal():
-    var config = Card.MoveConfig.new(0.3, -1, 0.1)
+    var config = Card.MoveConfig.new(0.3)
     config.face = Card.MoveFace.FRONT
-    await draw_pile.deal_to(hand, 5, config)
+    await draw_pile.deal_to(hand, 5, config, 0.1)
 
 func discard(card: Card):
     card.move_to(discard_pile)
@@ -958,15 +950,15 @@ A panel that detects dropped cards.
 | --- | --- | --- |
 | `card_entered` | `card: Card` | Card started hovering over mat |
 | `card_exited` | `card: Card` | Card stopped hovering |
-| `card_dropped` | `card: Card` | Card was dropped on mat |
+| `card_dropped` | `source: CardContainer, group: Array[Card]` | Full group in drag order. `source` is null for a loose card. |
 | `mat_hovered` | - | Emitted when mouse enters mat area |
 | `mat_unhovered` | - | Emitted when mouse exits mat area |
 
 #### Virtual Methods
 
 ```gdscript
-# Override to handle action when card is dropped
-func handle_dropped_card(card: Card) -> void
+# Override to handle a dropped group
+func _handle_dropped_group(source: CardContainer, group: Array[Card]) -> void
 
 ## Called after a card entered the mat
 func _handle_card_entered(card: Card) -> void
@@ -1025,7 +1017,6 @@ The manager does **not** own or create piles — you add `CardPile` nodes in the
 | `starting_face` | `Card.MoveFace` | Face of newly created cards. Defaults to `BACK`. |
 | `auto_setup` | `bool` | If `true`, calls `setup()` on ready |
 | `shuffle_on_setup` | `bool` | If `true`, shuffles the starting pile after populating it |
-| `network_spawn_cards` | `bool` | **Experimental multiplayer.** If `true`, server-created cards receive opaque network IDs when an active card network manager is enabled |
 
 #### Signals
 
@@ -1063,9 +1054,9 @@ func _ready():
     draw_starting_hand()
 
 func draw_starting_hand():
-    var deal = Card.MoveConfig.new(0.3, -1, 0.1)
+    var deal = Card.MoveConfig.new(0.3)
     deal.face = Card.MoveFace.FRONT
-    await draw_pile.deal_to(hand, 5, deal)
+    await draw_pile.deal_to(hand, 5, deal, 0.1)
 
 func discard_card(card: Card):
     card.move_to(discard_pile)
@@ -1079,117 +1070,30 @@ func reshuffle():
 
 ---
 
-### CardNetworkManager (Experimental)
+### CardTable (Experimental)
 
-Experimental abstract base class for scene-local card network managers. Add a concrete subclass node, such as `CardServerAuthoritativeNetwork`, to a multiplayer scene. The node registers itself on `CardGlobal`; offline scenes without a network node keep local-only behavior.
-
-Use [Multiplayer](MULTIPLAYER.md) for the built-in managers and [Custom Multiplayer](CUSTOM_MULTIPLAYER.md) when implementing your own `CardNetworkManager`.
-
-#### Enums
+A `RefCounted` helper for capturing and restoring a complete set of containers.
+See [Multiplayer and snapshots](MULTIPLAYER.md) for a working example and migration notes.
 
 ```gdscript
-enum PredictionMode { NONE, LOCAL_VISUAL_ONLY, OPTIMISTIC }
-enum VisibilityPolicy { PUBLIC, OWNER_ONLY, FACE_UP_PUBLIC, HIDDEN }
+var table := CardTable.new({&"draw": draw, &"hand": hand})
+var state := table.get_snapshot(func(card: Card): return card.get_parent() == hand)
+var receiving_table := CardTable.new({&"draw": other_draw, &"hand": other_hand}, deck.cards)
+var restored := receiving_table.apply_snapshot(state, 0.2)
 ```
 
-#### Properties
+| Member | Behavior |
+| --- | --- |
+| `CardTable.new(containers: Dictionary, definitions: Array[CardResource] = [])` | Maps game-chosen names to live containers. Provide local resource templates when restoring visible data. |
+| `hidden_back_layout: StringName` | Local face ID for anonymous backs. An empty value selects the default back. |
+| `get_snapshot(can_see: Callable = Callable()) -> Dictionary` | Captures all listed containers in card order. The optional callback receives one `Card` and returns a boolean. Hidden entries are `null`. Omitting the callback includes all known data, even for face-down cards. |
+| `apply_snapshot(snapshot: Dictionary, duration: float = 0.0) -> bool` | Restores membership, order, faces and data. Reuses visible nodes by ID, creates missing cards and frees stale cards. Zero duration snaps positions. Returns once movement has started. |
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enabled` | `bool` | `true` | Enables card networking for this scene node |
-| `prediction_mode` | `PredictionMode` | `LOCAL_VISUAL_ONLY` | Client prediction behavior for requested moves |
-| `default_move_duration` | `float` | `-1.0` | Default duration used when network commands do not include one |
-| `command_timeout` | `float` | `10.0` | Seconds to wait for an authoritative command result |
-| `state_revision` | `int` | `0` | Authoritative state revision |
-
-#### Signals
-
-| Signal | Parameters | Description |
-| --- | --- | --- |
-| `command_rejected` | `command: Dictionary, reason: String` | Emitted when the server rejects a command |
-| `state_revision_applied` | `revision: int` | Emitted after a state revision is applied or broadcast |
-| `snapshot_applied` | - | Emitted after a full snapshot or delta payload is applied locally |
-
-#### Common Methods
-
-```gdscript
-func is_server_peer() -> bool
-func is_applying_remote_state() -> bool
-
-func register_container(container: CardContainer) -> void
-func unregister_container(container: CardContainer) -> void
-func register_card(card: Card) -> void
-func unregister_card(card: Card) -> void
-func register_resource(resource: CardResource) -> void
-
-func get_card(card_id: StringName) -> Card
-func get_container(container_id: StringName) -> CardContainer
-func get_resource(resource_id: StringName) -> CardResource
-
-func ensure_card_id(card: Card) -> StringName
-func assign_card_id(card: Card) -> StringName
-func ensure_container_id(container: CardContainer) -> StringName
-
-func bump_revision_and_broadcast(animation_duration: float = 0.0) -> void
-func broadcast_state(animation_duration: float = 0.0) -> void
-func build_snapshot_for_peer(peer_id: int = 0, animation_duration: float = 0.0) -> Dictionary
-func can_peer_see_card(card: Card, peer_id: int) -> bool
-func resolve_resource_from_payload(payload: Dictionary) -> CardResource
-```
-
-Most methods on `CardNetworkManager` are abstract so custom networking implementations must provide the command routing, registries, snapshots, visibility checks, and RPC behavior they support.
-
-#### RPC Entry Points
-
-These are exposed for the networking layer and late-join snapshot requests:
-
-```gdscript
-@rpc("any_peer", "reliable")
-func _request_card_command(command: Dictionary) -> void
-
-@rpc("authority", "reliable")
-func _apply_card_delta(delta: Dictionary) -> void
-
-@rpc("authority", "reliable")
-func _apply_full_snapshot(snapshot: Dictionary) -> void
-
-@rpc("any_peer", "reliable")
-func _request_full_snapshot() -> void
-```
-
----
-
-### CardServerAuthoritativeNetwork (Experimental)
-
-Experimental multiplayer implementation. Extends `CardNetworkManager` and routes client card commands through the server.
-
-Add it to the multiplayer scene as a node named `CardNetwork` and make it unique in owner so scripts can use:
-
-```gdscript
-@onready var card_network: CardServerAuthoritativeNetwork = %CardNetwork
-```
-
-This class owns the server-authoritative RPC surface, command validation, snapshot broadcast, rejection handling, and late-join snapshot requests.
-
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `allow_remote_card_data_updates` | `bool` | `false` | **Experimental multiplayer.** Allows clients to submit `SET_CARD_DATA`; enable only with game-specific validation |
-
----
-
-### CardPeerToPeerNetwork (Experimental)
-
-Experimental trusted peer-to-peer implementation. Extends `CardNetworkManager` and lets each peer apply local card actions, then broadcast peer-specific snapshots to the other peers.
-
-Add it to a multiplayer scene as a node named `CardNetwork` and make it unique in owner so scripts can use:
-
-```gdscript
-@onready var card_network: CardPeerToPeerNetwork = %CardNetwork
-```
-
-Use this for trusted/local games where every peer is allowed to author its owned cards and containers. It is not cheat-resistant; use `CardServerAuthoritativeNetwork` when one peer must validate all actions.
-
-The P2P manager still uses stable network IDs, ownership fields, visibility policies, resource-safe card data serialization, and animated snapshot application.
+The snapshot must cover exactly the listed containers. Missing definitions, duplicate
+visible card IDs, malformed entries and capacity mismatches return `false` before
+the table is changed. The game decides whether to accept the state. Restoration
+skips placement rules and transfer signals. It can still trigger layout and data
+updates.
 
 ---
 
@@ -1206,7 +1110,6 @@ The runtime autoload providing shared state and utilities. Access it directly vi
 | `def_back_layout` | `StringName` | Default back layout ID |
 | `current_held_item` | `Card` | Currently dragged card |
 | `card_index` | `int` | Auto-incrementing card counter |
-| `current_net` | `CardNetworkManager` | **Experimental multiplayer.** Active scene-local card network manager, if one is registered |
 |`rng`|`RandomNumberGenerator`|Responsible for random events of in the addon|
 
 #### Signals
@@ -1227,11 +1130,6 @@ The runtime autoload providing shared state and utilities. Access it directly vi
 func get_cursor_position() -> Vector2
 func get_local_cursor_position(node: Node) -> Vector2
 # Return mouse global/local position. TOBE used on controller support
-
-# Experimental scene-local card networking
-func set_network_manager(net: CardNetworkManager) -> void
-func clear_network_manager(net: CardNetworkManager) -> void
-func get_network_manager() -> CardNetworkManager
 
 # Layout management
 func get_available_layouts() -> Array[StringName]

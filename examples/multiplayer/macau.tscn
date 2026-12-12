@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://cmnb4r1x7hkjh"]
 
-[ext_resource type="Script" uid="uid://drwkwp0mdsmh4" path="res://examples/multiplayer/p2p_macau.gd" id="1_t05i1"]
-[ext_resource type="Script" uid="uid://bkryh5jjpbqdx" path="res://addons/simple_cards/network/card_peer_to_peer_network.gd" id="1_voejs"]
+[ext_resource type="Script" uid="uid://drwkwp0mdsmh4" path="res://examples/multiplayer/macau.gd" id="1_t05i1"]
 [ext_resource type="Script" uid="uid://bisyk4bowdvsf" path="res://addons/simple_cards/deck/manager/card_deck_manager.gd" id="2_3l3j0"]
 [ext_resource type="Script" uid="uid://bbi8i6vef3f6y" path="res://addons/simple_cards/containers/hand/card_hand.gd" id="3_t05i1"]
 [ext_resource type="Script" uid="uid://cgtxv1fnflwfu" path="res://addons/simple_cards/shape/premade_shapes/arc_shape.gd" id="4_wlpae"]
@@ -47,15 +46,10 @@ randomization_enabled = true
 max_rotation_degrees = 15.0
 metadata/_custom_type_script = "uid://cle02hultetj5"
 
-[node name="P2pMacau" type="CanvasLayer" unique_id=19914581]
+[node name="Macau" type="CanvasLayer" unique_id=19914581]
 script = ExtResource("1_t05i1")
 deck = ExtResource("6_deck")
 opponent_scene = ExtResource("8_opponent")
-
-[node name="CardPeerToPeerNetwork" type="Node" parent="." unique_id=767881001]
-unique_name_in_owner = true
-script = ExtResource("1_voejs")
-metadata/_custom_type_script = "uid://bkryh5jjpbqdx"
 
 [node name="CardDeckManager" type="Node" parent="." unique_id=123434613 node_paths=PackedStringArray("starting_pile")]
 script = ExtResource("2_3l3j0")

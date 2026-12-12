@@ -1,17 +1,18 @@
+## Exercises the addon in a single scene without a multiplayer peer or RPCs.
 extends Node
 
 
 class TestIdleAnimation extends CardAnimationResource:
-	var play_count: int = 0
+	var play_count := 0
 
-	func _init() -> void:
-		looping = true
-
-	func play_animation(layout: CardLayout) -> void:
+	func play_animation(_layout: CardLayout) -> void:
 		play_count += 1
-		if layout:
-			layout.offset_top = 12.0
-			layout.offset_bottom = 12.0
+
+
+class TestResource extends CardResource:
+	@export var stats := {"values": [2, 4]}
+	@export var artwork := Resource.new()
+	@export var mixed := [1, {"nested": Resource.new()}]
 
 
 var _failures: Array[String] = []
@@ -22,329 +23,17 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	await _test_server_snapshot_and_permissions()
-	await _test_duplicate_resource_state()
-	await _test_pending_command_cleanup()
-	await _test_peer_to_peer_return_values()
-	await _test_network_registry_cleans_up_exiting_nodes()
-	await _test_shared_registry_contract()
-	await _test_network_card_order_restarts_idle_animation()
-
-	if _failures.is_empty():
-		print("Multiplayer regression tests passed.")
-		get_tree().quit(0)
-		return
-
+	await _test_restore()
+	await _test_hidden_cards()
+	await _test_transfer()
+	_test_resources()
+	_test_rejection()
+	await get_tree().process_frame
 	for failure in _failures:
 		push_error(failure)
-	get_tree().quit(1)
-
-
-func _test_server_snapshot_and_permissions() -> void:
-	var scene := Node.new()
-	scene.name = "ServerTestScene"
-	add_child(scene)
-
-	var hidden_pile := CardPile.new()
-	hidden_pile.name = "HiddenPile"
-	hidden_pile.network_id = &"hidden_pile"
-	hidden_pile.network_visibility_policy = CardNetworkManager.VisibilityPolicy.HIDDEN
-	hidden_pile.allow_remote_commands = false
-	scene.add_child(hidden_pile)
-
-	var player_hand := CardHand.new()
-	player_hand.name = "PlayerHand"
-	player_hand.shape = LineShape.new()
-	player_hand.network_id = &"player_hand"
-	player_hand.network_owner_peer_id = 2
-	player_hand.allow_remote_commands = true
-	scene.add_child(player_hand)
-	var protected_slot := CardSlot.new()
-	protected_slot.name = "ProtectedSlot"
-	protected_slot.network_id = &"protected_slot"
-	protected_slot.allow_remote_commands = false
-	scene.add_child(protected_slot)
-	await get_tree().process_frame
-
-	var card := Card.new()
-	card.name = "SceneCard"
-	card._move_to_local(hidden_pile, Card.MoveConfig.new(0.0))
-	card.owner = scene
-	await get_tree().process_frame
-
-	# Add the manager last to verify activation rescans existing scene nodes.
-	var network := CardServerAuthoritativeNetwork.new()
-	network.name = "CardNetwork"
-	scene.add_child(network)
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-	_expect(not card.network_id.is_empty(), "Late manager activation did not assign a card ID.")
-	_expect(String(card.network_id).begins_with("sc_scene_card:"), "Scene-authored card did not receive a deterministic scene ID.")
-	_expect(network.get_card(card.network_id) == card, "Late manager activation did not register the existing card.")
-	_expect(network.get_container(hidden_pile.network_id) == hidden_pile, "Late manager activation did not register the existing container.")
-
-	var canonical_id := card.network_id
-	var first_snapshot := network.build_snapshot_for_peer(2)
-	var second_snapshot := network.build_snapshot_for_peer(2)
-	var first_wire_id := _first_card_id(first_snapshot)
-	var second_wire_id := _first_card_id(second_snapshot)
-	_expect(not first_wire_id.is_empty(), "Hidden snapshot omitted its opaque card node.")
-	_expect(first_wire_id != canonical_id, "Hidden snapshot exposed the canonical card ID.")
-	_expect(first_wire_id != second_wire_id, "Hidden card ID remained trackable across snapshots.")
-	_expect(_first_order_id(first_snapshot, hidden_pile.network_id) == first_wire_id, "Hidden card order did not use the peer-specific wire ID.")
-
-	var hidden_state: Dictionary = first_snapshot.cards[0]
-	_expect(not hidden_state.get("known", true), "Hidden card marked as known.")
-	for field in ["resource_id", "resource_path", "card_data"]:
-		_expect(not hidden_state.has(field), "Hidden snapshot exposed " + field)
-	var stale := network._build_command("MOVE_CARD", hidden_pile, player_hand, [card], Card.MoveConfig.new(0.0))
-	stale.revision = network.state_revision - CardServerAuthoritativeNetwork.REVISION_TOLERANCE - 1
-	_expect(network._validate_command(stale, 2) == "stale_revision", "Stale command accepted.")
-
-	var move_command := network._build_command("MOVE_CARD", hidden_pile, player_hand, [card], Card.MoveConfig.new(0.0))
-	_expect(network._validate_command(move_command, 2) == "source_not_allowed", "Protected source accepted a remote move command.")
-
-	card._move_to_local(player_hand, Card.MoveConfig.new(0.0))
-	var slot_command := network._build_command("SLOT_DROP", player_hand, protected_slot, [card], null)
-	_expect(network._validate_command(slot_command, 2) == "target_not_allowed", "Protected slot accepted a remote drop command.")
-	var data_command := network._build_command("SET_CARD_DATA", player_hand, player_hand, [card], null)
-	_expect(network._validate_command(data_command, 2) == "card_data_updates_disabled", "Remote card-data mutation was enabled by default.")
-
-	var empty_snapshot := {
-		"revision": network.state_revision + 1,
-		"animation_duration": 0.0,
-		"containers": [
-			_container_state(hidden_pile, PackedStringArray()),
-			_container_state(player_hand, PackedStringArray()),
-			_container_state(protected_slot, PackedStringArray()),
-		],
-		"cards": [],
-	}
-	network._apply_snapshot_payload(empty_snapshot)
-	await get_tree().process_frame
-	_expect(hidden_pile.cards.is_empty() and player_hand.cards.is_empty(), "Snapshot deletion left a card registered in a container.")
-	_expect(network.get_card(canonical_id) == null, "Snapshot deletion left the removed card in the network registry.")
-
-	scene.queue_free()
-	await get_tree().process_frame
-
-
-func _test_peer_to_peer_return_values() -> void:
-	var scene := Node.new()
-	scene.name = "PeerTestScene"
-	add_child(scene)
-
-	var network := CardPeerToPeerNetwork.new()
-	network.name = "CardNetwork"
-	scene.add_child(network)
-
-	var source := CardPile.new()
-	source.name = "Source"
-	source.network_id = &"source"
-	source.allow_remote_commands = true
-	scene.add_child(source)
-	var target := CardHand.new()
-	target.name = "Target"
-	target.shape = LineShape.new()
-	target.network_id = &"target"
-	target.allow_remote_commands = true
-	scene.add_child(target)
-	var slot_a := CardSlot.new()
-	slot_a.name = "SlotA"
-	slot_a.network_id = &"slot_a"
-	slot_a.allow_remote_commands = true
-	scene.add_child(slot_a)
-	var slot_b := CardSlot.new()
-	slot_b.name = "SlotB"
-	slot_b.network_id = &"slot_b"
-	slot_b.allow_remote_commands = true
-	scene.add_child(slot_b)
-	await get_tree().process_frame
-
-	network.begin_suppressed_routing()
-	for index in 3:
-		var card := Card.new()
-		card.name = "DealCard%d" % index
-		card._move_to_local(source, Card.MoveConfig.new(0.0))
-	var slot_card_a := Card.new()
-	slot_card_a.name = "SlotCardA"
-	slot_card_a._move_to_local(slot_a, Card.MoveConfig.new(0.0))
-	var slot_card_b := Card.new()
-	slot_card_b.name = "SlotCardB"
-	slot_card_b._move_to_local(slot_b, Card.MoveConfig.new(0.0))
-	network.end_suppressed_routing()
-	await get_tree().process_frame
-
-	scene.get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
-	var deal_config := Card.MoveConfig.new(0.0)
-	deal_config.face = Card.MoveFace.FRONT
-	var dealt := await source.deal_to(target, 2, deal_config)
-	_expect(dealt == 2, "Routed deal_to() did not return the authoritative moved count.")
-	_expect(target.get_card_count() == 2, "Routed deal_to() did not apply the move.")
-	for card in target.cards:
-		_expect(card.is_front_face, "Routed deal_to() should apply the requested face.")
-
-	var swapped := await slot_a.swap_with(slot_b)
-	_expect(swapped, "Routed swap_with() did not return the authoritative success value.")
-	_expect(slot_a.get_card() == slot_card_b and slot_b.get_card() == slot_card_a, "Routed slot swap did not exchange cards.")
-
-	scene.get_multiplayer().multiplayer_peer = null
-	scene.queue_free()
-	await get_tree().process_frame
-
-
-func _test_network_registry_cleans_up_exiting_nodes() -> void:
-	var scene := Node.new()
-	scene.name = "RegistryCleanupScene"
-	add_child(scene)
-
-	var network := CardServerAuthoritativeNetwork.new()
-	network.name = "CardNetwork"
-	scene.add_child(network)
-
-	var hand := CardHand.new()
-	hand.name = "CleanupHand"
-	hand.shape = LineShape.new()
-	hand.network_id = &"cleanup_hand"
-	scene.add_child(hand)
-
-	var slot := CardSlot.new()
-	slot.name = "CleanupSlot"
-	slot.network_id = &"cleanup_slot"
-	scene.add_child(slot)
-
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-	var card := Card.new()
-	card.name = "CleanupCard"
-	card.network_id = &"cleanup_card"
-	card._move_to_local(hand, Card.MoveConfig.new(0.0))
-	await get_tree().process_frame
-
-	_expect(network.get_container(&"cleanup_hand") == hand, "Cleanup hand was not registered.")
-	_expect(network.get_container(&"cleanup_slot") == slot, "Cleanup slot was not registered.")
-	_expect(network.get_card(&"cleanup_card") == card, "Cleanup card was not registered.")
-
-	scene.remove_child(hand)
-	scene.remove_child(slot)
-	await get_tree().process_frame
-
-	_expect(network.get_container(&"cleanup_hand") == null, "CardHand exit left a valid stale container in the registry.")
-	_expect(network.get_container(&"cleanup_slot") == null, "CardSlot exit left a valid stale container in the registry.")
-	_expect(network.get_card(&"cleanup_card") == null, "Card exit left a valid stale card in the registry.")
-
-	hand.free()
-	slot.free()
-	scene.queue_free()
-	await get_tree().process_frame
-
-
-func _test_network_card_order_restarts_idle_animation() -> void:
-	var scene := Node.new()
-	scene.name = "NetworkIdleRestartScene"
-	add_child(scene)
-
-	var network := CardPeerToPeerNetwork.new()
-	network.name = "CardNetwork"
-	scene.add_child(network)
-
-	var source := CardPile.new()
-	source.name = "IdleSource"
-	source.network_id = &"idle_source"
-	scene.add_child(source)
-
-	var hand := CardHand.new()
-	hand.name = "IdleHand"
-	hand.shape = LineShape.new()
-	hand.network_id = &"idle_hand"
-	var idle_animation := TestIdleAnimation.new()
-	hand.idle_animation = idle_animation
-	scene.add_child(hand)
-	await get_tree().process_frame
-
-	var card := Card.new()
-	card.name = "IdleCard"
-	card.network_id = &"idle_card"
-	card._move_to_local(source, Card.MoveConfig.new(0.0))
-	await get_tree().process_frame
-
-	hand.apply_network_card_order(PackedStringArray([String(card.network_id)]), 0.0)
-	await get_tree().create_timer(0.03).timeout
-
-	_expect(hand.cards.has(card), "Network card order did not move the card into the hand.")
-	_expect(idle_animation.play_count > 0, "Network card order did not restart the hand idle animation.")
-	var layout := card.get_layout()
-	_expect(layout and is_equal_approx(layout.offset_top, 12.0), "Restarted idle animation did not run on the card layout.")
-
-	scene.queue_free()
-	await get_tree().process_frame
-
-
-func _test_shared_registry_contract() -> void:
-	for type in [CardServerAuthoritativeNetwork, CardPeerToPeerNetwork]:
-		var network: CardNetworkManager = type.new()
-		add_child(network)
-		network.enabled = false
-		var first := Card.new()
-		var replacement := Card.new()
-		first.network_id = &"same_card"
-		replacement.network_id = first.network_id
-		var data := StandardCardResource.new()
-		data.network_resource_id = &"registry_resource"
-		replacement.card_data = data
-		network.register_card(first)
-		network.register_card(replacement)
-		network.unregister_card(first)
-		_expect(network.get_card(&"same_card") == replacement,
-			"Unregistering an old card erased its replacement")
-		_expect(network.get_resource(&"registry_resource") == data, "Card resource was not registered")
-		var first_container := CardPile.new()
-		var replacement_container := CardPile.new()
-		first_container.network_id = &"same_container"
-		replacement_container.network_id = first_container.network_id
-		network.register_container(first_container)
-		network.register_container(replacement_container)
-		network.unregister_container(first_container)
-		_expect(network.get_container(&"same_container") == replacement_container,
-			"Unregistering an old container erased its replacement")
-		replacement.free()
-		replacement_container.free()
-		network._cleanup_registries()
-		_expect(network.get_card(&"same_card") == null and network.get_container(&"same_container") == null,
-			"Registry retained freed nodes")
-		first.free()
-		first_container.free()
-		network.queue_free()
-		await get_tree().process_frame
-
-
-
-func _container_state(container: CardContainer, order: PackedStringArray) -> Dictionary:
-	return {
-		"container_id": container.network_id,
-		"node_path": str(container.get_path()),
-		"owner_peer_id": container.network_owner_peer_id,
-		"visibility_policy": container.network_visibility_policy,
-		"allow_remote_commands": container.allow_remote_commands,
-		"card_order": order,
-	}
-
-
-func _first_card_id(snapshot: Dictionary) -> StringName:
-	var cards: Array = snapshot.get("cards", [])
-	if cards.is_empty():
-		return &""
-	return StringName((cards[0] as Dictionary).get("card_id", &""))
-
-
-func _first_order_id(snapshot: Dictionary, container_id: StringName) -> StringName:
-	for state in snapshot.get("containers", []):
-		if state is Dictionary and StringName(state.get("container_id", &"")) == container_id:
-			var order: PackedStringArray = state.get("card_order", PackedStringArray())
-			return StringName(order[0]) if not order.is_empty() else &""
-	return &""
+	if _failures.is_empty():
+		print("Multiplayer regression tests passed.")
+	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
 func _expect(condition: bool, message: String) -> void:
@@ -352,55 +41,148 @@ func _expect(condition: bool, message: String) -> void:
 		_failures.append(message)
 
 
-func _test_pending_command_cleanup() -> void:
-	var network := CardServerAuthoritativeNetwork.new()
-	add_child(network)
-	var pending := CardServerAuthoritativeNetwork.PendingCommand.new()
-	var results: Array[Dictionary] = []
-	pending.completed.connect(func(result): results.append(result))
-	network._pending_commands["test"] = pending
-	network._timeout_pending_command(&"test", pending)
-	_expect(results.size() == 1 and results[0].reason == "timeout", "Timeout did not resolve pending request.")
-	network._resolve_pending_command(&"test", {"accepted": true})
-	_expect(results.size() == 1, "Late reply resolved an expired request twice.")
-	var exiting := CardServerAuthoritativeNetwork.PendingCommand.new()
-	exiting.completed.connect(func(result): results.append(result))
-	network._pending_commands["exit"] = exiting
-	remove_child(network)
-	_expect(network._pending_commands.is_empty(), "Manager exit retained pending commands.")
-	_expect(results.size() == 2 and results[1].reason == "manager_exited", "Manager exit did not resolve pending request.")
-	network.free()
+func _pile() -> CardPile:
+	var pile := CardPile.new()
+	pile.card_move_duration = 0.0
+	add_child(pile)
+	return pile
+
+
+func _card(container: CardContainer, data: CardResource = null) -> Card:
+	var card := Card.new(data)
+	card.move_to(container, Card.MoveConfig.new(0))
+	return card
+
+
+func _test_restore() -> void:
+	var template := StandardCardResource.new()
+	template.definition_id = &"jack"
+	template.value = 11
+	var source := _pile()
+	var destination := _pile()
+	var unrelated := _pile()
+	var outside := _card(unrelated)
+	var first := _card(source, template)
+	var second := _card(source, template)
+	first.set_layout(LayoutID.DEFAULT)
+	second.flip()
+	var writer := CardTable.new({"cards": source})
+	var reader := CardTable.new({&"cards": destination}, [template])
+
+	var state := writer.get_snapshot()
+	_expect(first.card_id != second.card_id, "Two instances of one definition shared an ID.")
+	_expect(state == writer.get_snapshot(), "IDs changed between snapshots.")
+	_expect(state.size() == 1 and state.cards.size() == 2, "Unlisted containers entered the snapshot.")
+	state.cards[0].data.value = 7
+	state.cards[1].data.value = 9
+	_expect(reader.apply_snapshot(bytes_to_var(var_to_bytes(state))), "Serialized table failed to restore.")
+	var a := destination.get_card_at(0)
+	var b := destination.get_card_at(1)
+	_expect(a.card_id == first.card_id and b.card_id == second.card_id, "Card order or IDs changed.")
+	_expect(a.is_front_face and not b.is_front_face, "Face state changed.")
+	_expect(a.current_layout_name == LayoutID.DEFAULT, "A template overrode a live card's layout.")
+	_expect(a.card_data.value == 7 and b.card_data.value == 9, "Copies of one definition shared mutable state.")
+	_expect(template.value == 11 and first.card_data.value == 11, "Restore mutated the shared template.")
+	_expect(reader.get_snapshot() == state, "Restored visible data did not round-trip.")
+
+	state.cards.reverse()
+	_expect(reader.apply_snapshot(state) and destination.cards == [b, a], "Reorder replaced the existing nodes.")
+	state.cards.pop_back()
+	_expect(reader.apply_snapshot(state), "Removing a card from the snapshot failed.")
 	await get_tree().process_frame
+	_expect(not is_instance_valid(a) and destination.cards == [b], "A removed card survived a full snapshot.")
+	_expect(unrelated.cards == [outside] and source.cards == [first, second], "A table mutated unrelated containers.")
 
 
-func _test_duplicate_resource_state() -> void:
-	var scene := Node.new()
-	add_child(scene)
-	var network := CardServerAuthoritativeNetwork.new()
-	scene.add_child(network)
+func _test_hidden_cards() -> void:
+	var source := _pile()
+	var target := _pile()
+	var data := StandardCardResource.new()
+	data.definition_id = &"secret"
+	var secret := _card(source, data)
+	var writer := CardTable.new({&"zone": source})
+	var reader := CardTable.new({&"zone": target}, [data])
+	reader.hidden_back_layout = LayoutID.STANDARD_BACK_LAYOUT
+	var visible := writer.get_snapshot()
+	var hidden := writer.get_snapshot(func(_card): return false)
+	_expect(hidden == {&"zone": [null]}, "Hidden cards leaked identity, layout or resource data.")
+	_expect(reader.apply_snapshot(visible), "Initial visible card failed to restore.")
+	var previous := target.peek_top()
+	_expect(reader.apply_snapshot(hidden), "Concealing a visible card failed.")
+	await get_tree().process_frame
+	var back := target.peek_top()
+	_expect(not is_instance_valid(previous), "Concealment retained the previously visible card.")
+	_expect(not back.card_data and not back.is_front_face and back.current_layout_name == LayoutID.STANDARD_BACK_LAYOUT,
+		"Anonymous back retained a face or private data.")
+	_expect(reader.get_snapshot() == hidden, "Re-saving a hidden card gave it an identity.")
+	_expect(reader.apply_snapshot(hidden) and target.peek_top() == back, "Unchanged backs were rebuilt.")
+	_expect(reader.apply_snapshot(visible) and target.peek_top().card_id == secret.card_id, "Reveal lost its visible ID.")
+	_expect(target.peek_top().card_data != null and target.peek_top().is_front_face, "Reveal did not restore data and face.")
+
+
+func _test_transfer() -> void:
+	var pile := _pile()
 	var hand := CardHand.new()
 	hand.shape = LineShape.new()
-	scene.add_child(hand)
-	var resource := StandardCardResource.new()
-	resource.network_resource_id = &"shared_test_resource"
-	resource.value = 3
-	var a := Card.new(resource)
-	var b := Card.new(resource)
-	a._move_to_local(hand, Card.MoveConfig.new(0.0))
-	b._move_to_local(hand, Card.MoveConfig.new(0.0))
-	var state_a := a.get_network_state(1)
-	var state_b := b.get_network_state(1)
-	state_a.card_data.value = 7
-	state_b.card_data.value = 9
-	a.apply_network_state(state_a)
-	b.apply_network_state(state_b)
-	_expect(a.card_data.value == 7 and b.card_data.value == 9, "Per-card network data leaked between duplicate resources.")
-	_expect(resource.value == 3, "Applying a snapshot mutated the shared resource template.")
-	_expect(network._resources_by_id.size() == 1, "Resource cloning created transient registry IDs.")
-	a.apply_network_state({"known": false})
-	_expect(a.card_data == null and not a.is_front_face, "Concealing a visible card retained private data.")
-	a.apply_network_state(state_a)
-	_expect(a.card_data.value == 7 and b.card_data.value == 9, "Revealing a card lost isolated state.")
-	_expect(a.get_network_state(1).resource_id == resource.network_resource_id, "Cloning changed the stable resource identity.")
-	scene.queue_free()
-	await get_tree().process_frame
+	hand.position = Vector2(300, 180)
+	var idle := TestIdleAnimation.new()
+	hand.idle_animation = idle
+	add_child(hand)
+	var card := _card(pile)
+	var table := CardTable.new({&"hand": hand, &"pile": pile})
+	var state := table.get_snapshot()
+	state.hand.append(state.pile.pop_back())
+	var actions := []
+	hand.card_added.connect(func(c, _i): actions.append(c))
+	pile.card_removed.connect(func(c, _i): actions.append(c))
+	var origin := card.global_position
+	_expect(table.apply_snapshot(state, 0.05), "Animated snapshot failed.")
+	_expect(card.get_parent() == hand and hand.cards == [card] and pile.is_empty(), "Transfer lost membership.")
+	_expect(card.global_position.is_equal_approx(origin), "Animated transfer snapped on arrival.")
+	await get_tree().create_timer(0.12).timeout
+	_expect(card.position.is_equal_approx(hand.get_card_target_position(card)), "Snapshot animation missed its endpoint.")
+	_expect(not card.disabled and card.visible and idle.play_count > 0, "Transfer did not restore input, visibility or idle.")
+	_expect(actions.is_empty(), "Snapshot replayed local game actions.")
+	card.get_layout().card_size = Vector2i(105, 150)
+	_expect(card.size == Vector2(105, 150), "Resizing a transferred layout did not update its card.")
+	card.move_to(pile, Card.MoveConfig.new(0))
+	_expect(pile.peek_top() == card, "Creating a table changed normal local moves.")
+
+
+func _test_resources() -> void:
+	var template := TestResource.new()
+	template.definition_id = &"test"
+	var source := _pile()
+	_card(source, template)
+	var table := CardTable.new({&"cards": source}, [template])
+	var state := table.get_snapshot()
+	var data: Dictionary = state.cards[0].data
+	_expect(not data.has("artwork") and not data.has("mixed"), "Snapshot included object references.")
+	data.stats.values[0] = 15
+	_expect(template.stats.values[0] == 2, "Snapshot retained nested source data.")
+	_expect(table.apply_snapshot(state), "Failed to restore nested data.")
+	data.stats.values[0] = 30
+	_expect(source.peek_top().card_data.stats.values[0] == 15, "Restored card retained the input dictionary.")
+
+
+func _test_rejection() -> void:
+	var left := _pile()
+	var right := _pile()
+	var a := _card(left)
+	var b := _card(right)
+	var table := CardTable.new({&"left": left, &"right": right})
+	var original := table.get_snapshot()
+	var invalid := original.duplicate(true)
+	invalid.right[0].id = a.card_id
+	_expect(not table.apply_snapshot(invalid), "Duplicate IDs were accepted.")
+	invalid = original.duplicate(true)
+	invalid.left.clear()
+	invalid.right[0].definition = &"unregistered"
+	_expect(not table.apply_snapshot(invalid), "Unknown local template was accepted.")
+	_expect(not table.apply_snapshot({"left": []}), "Incomplete snapshot was accepted.")
+	right.max_cards = 1
+	invalid = original.duplicate(true)
+	invalid.right.append(invalid.left.pop_back())
+	_expect(not table.apply_snapshot(invalid), "Snapshot exceeded container capacity.")
+	_expect(left.cards == [a] and right.cards == [b] and table.get_snapshot() == original,
+		"Rejected snapshot changed the table.")
