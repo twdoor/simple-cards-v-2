@@ -1,0 +1,51 @@
+<h1>Examples</h1>
+<p>Clone the <a href="https://github.com/twdoor/simple-cards-v-2">repository</a> and open <code>project.godot</code> in Godot 4.7.2 or newer. After import, open one of the scenes below and press <strong>F6</strong>. Each game builds on the same <a href="../../examples/cards/standard_deck">52-card deck</a>.</p>
+
+<h2>Draw and discard</h2>
+<p>Run <a href="../../examples/balatro/BalatroExample.tscn">BalatroExample.tscn</a>. For a smaller version you can build from scratch, follow <a href="dealing.html">Deal a hand</a>.</p>
+<ol>
+  <li>Select one card and click <strong>Shiny</strong>. Select the same card again and click <strong>Glass</strong>. Each action clears the selection.</li>
+  <li>Hover over the card. The face tilts and the shine moves across it. Sort by suit or value and watch the effect stay with that card.</li>
+  <li>Select two cards and click <strong>Discard</strong>. The hand fills the empty places from the draw pile.</li>
+</ol>
+<p><img src="assets/balatro-shiny-glass.png" alt="A fan of eight cards with the shiny glass effect on one face"></p>
+<p>The <a href="../../examples/balatro/balatro_card_hand.gd">hand script</a> tracks the selection. The <a href="../../examples/balatro/balatro_example.gd">game script</a> changes each selected resource and calls <code>card.refresh_layout()</code>. To reuse the effect on one instance of a shared definition, see <a href="layouts.html#change-a-standard-card">Change a standard card</a>.</p>
+<h3>Inspect a pile</h3>
+<p>Click the top card of a pile. The preview groups the cards for inspection and disables play controls. Press <strong>Escape</strong> to return to the table.</p>
+<p><img src="assets/balatro-preview.png" alt="Pile preview open over the draw and discard table"></p>
+<p>For a smaller preview, <code>peek_cards()</code> reads the top cards without removing them. Try this function with the draw pile in your own game.</p>
+
+<pre><code class="language-gdscript">func preview_three(pile: CardPile) -&gt; void:
+    var count := pile.get_card_count()
+    for card in pile.peek_cards(3):
+        var data := card.card_data as StandardCardResource
+        if data:
+            print(data.value, " of ", StandardCardResource.Suit.keys()[data.card_suit])
+    assert(pile.get_card_count() == count)
+</code></pre>
+
+<h2>Solitaire</h2>
+<p>Run <a href="../../examples/solitaire/SolitaireExample.tscn">SolitaireExample.tscn</a>. The tableau starts with seven columns. Click the stock to draw, then click <strong>Undo</strong> to put the cards back.</p>
+<p><img src="assets/solitaire-dealt.png" alt="Solitaire opening deal with seven columns and a stock of 24 cards"></p>
+<h3>Move a run</h3>
+<p>Drag the first card of a face-up sequence onto a card one rank higher and of the opposite color. The screenshot shows a test deal with the eight of spades, seven of hearts and six of spades moved together onto the nine of hearts in column six. Your shuffle will differ.</p>
+<p><img src="assets/solitaire-three-card-drop.png" alt="The three-card run on the nine of hearts in the sixth column"></p>
+<p>Follow the move through <a href="../../examples/solitaire/solitaire_hand.gd">solitaire_hand.gd</a>.</p>
+<ol>
+  <li><code>get_run()</code> finds the legal sequence starting with the grabbed card. <code>_get_drag_companions()</code> makes the remaining cards follow it.</li>
+  <li>A <code>CardMat</code> reports the source and the entire group. The destination forwards them to the source hand's <code>move_run_to()</code>.</li>
+  <li>The destination checks the leading card and every adjacent pair. <code>move_group_to()</code> transfers the whole group on success. A rejected run leaves both columns unchanged.</li>
+  <li>The source reveals the next card. <a href="../../examples/solitaire/solitaire_undo.gd">solitaire_undo.gd</a> records enough information to reverse the move.</li>
+</ol>
+<p>For a simpler rule, attach this script to a CardHand to accept only face-up cards. Use <code>_check_group_conditions()</code> for rules that depend on the sequence as a whole.</p>
+
+<pre><code class="language-gdscript">extends CardHand
+
+func _check_conditions(card: Card) -&gt; bool:
+    return card.is_front_face
+</code></pre>
+
+<h2>Multiplayer Macau</h2>
+<p>Run <a href="../../examples/multiplayer/macau.tscn">macau.tscn</a> in two to six instances. Press <strong>Host</strong> in one window and <strong>Join</strong> in the others, then <strong>Start</strong> on the host. Draw a card and compare the two windows. The opponent count changes while the drawn card stays private.</p>
+<p><img src="assets/macau-client-private-hand.png" alt="Macau on the client showing a private hand and the host’s card count"></p>
+<p>Follow <a href="multiplayer.html#try-macau">Multiplayer and snapshots</a> to inspect the data behind this view and check that hidden cards arrive without definitions.</p>

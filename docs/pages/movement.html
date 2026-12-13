@@ -1,0 +1,73 @@
+<h1>Moving cards between containers</h1>
+<p>Use the card’s transfer methods to keep its parent, order, interaction state and animation in sync. Start with the <a href="dealing.html">five-card hand</a> if you need a scene to try these examples in.</p>
+
+<h2>Choose a transfer</h2>
+<table>
+<thead><tr><th>Goal</th><th>Call</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Wait for one card</td><td><code>Card.move_to()</code></td><td>True on arrival, false on rejection or cancellation.</td></tr>
+<tr><td>Draw from the top</td><td><code>CardContainer.deal_to()</code></td><td>Number accepted before the first failed transfer.</td></tr>
+<tr><td>Move a selection</td><td><code>CardContainer.move_cards_to()</code></td><td>Number accepted. Skips rejected cards and continues.</td></tr>
+<tr><td>Empty a pile</td><td><code>CardContainer.move_all_to()</code></td><td>Number accepted. Rejected cards stay in the source.</td></tr>
+<tr><td>Keep a run together</td><td><code>CardContainer.move_group_to()</code></td><td>True if the whole group moved. Otherwise both containers stay unchanged.</td></tr>
+</tbody>
+</table>
+
+<h2>Wait for arrival</h2>
+<p>Pass a drawn card and a hand to this function. The second constructor argument inserts the card at index zero. Leave it at <code>-1</code> to append instead.</p>
+<pre data-check="Reveal"><code class="language-gdscript">func reveal(card: Card, hand: CardHand) -> void:
+    var config := Card.MoveConfig.new(0.25, 0)
+    config.face = Card.MoveFace.FRONT
+    if await card.move_to(hand, config):
+        print("Arrived at index ", hand.get_card_index(card))
+</code></pre>
+<p>The target checks the card’s current state first. After acceptance, the requested face is set before layout and <code>CardContainer.card_added</code>. Membership changes immediately. You can omit <code>await</code> to start several moves together.</p>
+<p>The default duration of <code>-1</code> uses the target’s <code>card_move_duration</code>. Use <code>0</code> to snap into place. If another card joins the hand, the original wait follows the new destination. If <code>arrange(0)</code> completes a pending move, the waiting code resumes after the layout pass. A replacement move cancels the previous wait.</p>
+<p>Bulk calls take <code>stagger</code> and <code>batch</code> after the move configuration. A positive stagger spaces out the starts. With no stagger, batching or a zero duration delays arrangement until the cards have joined. The count tells you how many transfers were accepted. Listen for <code>Card.move_completed</code> to observe individual arrivals.</p>
+
+<h2>Animate a curved path</h2>
+<p>In the <a href="dealing.html#follow-one-click">discard example</a>, paste these two functions into the game script and change <code>if await card.move_to(discard):</code> to <code>if await arc_to(card, discard):</code>. The selected card rises above the row and lands on the discard pile.</p>
+<pre data-check="ArcTransfer"><code class="language-gdscript">func arc_to(card: Card, target: CardContainer) -> bool:
+    var config := Card.MoveConfig.new(0.4)
+    config.position_callable = _curve
+    return await card.move_to(target, config)
+
+func _curve(card: Card, end: Vector2, duration: float) -> Tween:
+    var start := card.position
+    var middle := start.lerp(end, 0.5) + Vector2.UP * 100
+    var tween := card.create_tween()
+    tween.tween_method(func(t: float):
+        card.position = start.bezier_interpolate(middle, middle, end, t)
+    , 0.0, 1.0, duration)
+    return tween
+</code></pre>
+<p>Return the Tween or <code>null</code> for an instant move. The card emits its own completion signal. A rearrangement stops the old tween and calls <code>position_callable</code> again. Read the current position inside the callback so the path continues from the card’s visible position.</p>
+
+<h2>Accept a whole group</h2>
+<p>A <code>CardMat</code> reports the source and the ordered cards that were dropped. Connect its <code>CardMat.card_dropped</code> signal to a handler like this one on a target hand.</p>
+<pre data-check="DropRun"><code class="language-gdscript">extends CardHand
+
+func accept_drop(source: CardContainer, group: Array[Card]) -> void:
+    if source and source.move_group_to(group, self):
+        print("Received ", group.size(), " cards")
+
+func _check_group_conditions(group: Array[Card]) -> bool:
+    return group.size() &lt;= 3 and super._check_group_conditions(group)
+</code></pre>
+<p>The target checks capacity and duplicate membership before running your group rule. Calling the parent implementation also applies the single-card checks. Notifications run after both containers have updated. See <a href="examples.html#move-a-run">Solitaire</a> for a rule that examines adjacent cards.</p>
+
+<h2>Control clicks and drops</h2>
+<ul>
+  <li>Set <code>card.undraggable = true</code> to keep clicks while blocking drag. Set <code>card.disabled = true</code> to disable button input as well.</li>
+  <li>A <code>CardSlot</code> holds one card. A direct move to an occupied slot is rejected. For a drag onto an occupied slot, <code>allow_swap</code> controls whether the drop can exchange the cards. To exchange two occupied slots in code, use <code>CardSlot.swap_with()</code>.</li>
+  <li>A <code>CardPile</code> disables its cards on entry. The <a href="../../examples/cards/clickable_pile.gd">clickable pile example</a> enables just the top card to open a preview.</li>
+</ul>
+
+<h2>Arrange a custom hand</h2>
+<p>Assign a <code>ContainerShape</code> to a hand to compute card centers and rotations. The container runs the animation when you call <code>CardContainer.arrange()</code>. The <a href="api-containershape.html#example">staircase example</a> offsets each center by the card’s pivot so the first card starts at the top left. For a centered arrangement, return positions around <code>Vector2.ZERO</code>.</p>
+<ul>
+  <li>Override <code>ContainerShape.get_layout_bounds()</code> to reserve extra space. <code>LineShape</code> reserves its whole width so beginning, center and end alignment work even with a single card.</li>
+  <li>For keyboard and controller input, override <code>ContainerShape.get_focus_neighbor()</code> to return a card index for each direction, or <code>-1</code> when there is no neighbor. <code>StackShape</code> leaves directional focus to Godot. Set <code>cards_focusable</code> to false to skip a container’s cards.</li>
+  <li><code>GridShape</code> supports row-first or column-first order and centers an incomplete final row or column. <code>StackShape</code> keeps a card’s random offsets stable when the stack changes. Disabling randomization restores exact alignment.</li>
+</ul>
+<p>Use the <a href="layouts.html#preview-and-animate-a-face">editor preview</a> to compare the shape bounds with the container before dealing cards.</p>

@@ -118,7 +118,7 @@ func _wait(process: Dictionary, timeout := 90.0) -> bool:
 	else:
 		print("PASS " + process.label)
 	if output.contains("leaked at exit") or output.contains("resources still in use at exit"):
-		print("NOTICE %s: shutdown retention reported; see github/VALIDATION.md" % process.label)
+		print("NOTICE %s: shutdown retention reported; see Validation in the Simple Cards documentation" % process.label)
 	return passed
 
 
@@ -166,7 +166,8 @@ func _copy_directory(from: String, to: String) -> bool:
 	directory.list_dir_begin()
 	var name := directory.get_next()
 	while not name.is_empty():
-		if not name.begins_with(".") and name != "__pycache__":
+		# The docs build and its npm dependencies are outside the Godot project.
+		if not name.begins_with(".") and name != "__pycache__" and not (from == source and name == "docs"):
 			if directory.current_is_dir():
 				if not _copy_directory(from.path_join(name), to.path_join(name)):
 					return false

@@ -1,0 +1,151 @@
+<h1>Card layouts</h1>
+<p>Use <code>CardLayout</code> for card faces. The <a href="../../examples/cards/viewport_layout">viewport layout example</a> extends it for shaders that need a texture of the complete face, including its child Controls.</p>
+
+<h2>Create a layout</h2>
+<p>Layouts define how cards look. Open <strong>Card Layouts</strong> and click <strong>New</strong>. Choose <strong>CardLayout</strong> or a custom named subclass from your project. Projects containing the viewport example can also choose <strong>CardViewportLayout</strong>.</p>
+<p>Direct layouts contain ordinary Controls. Viewport layouts put those Controls inside <code>SubViewport</code>. Both use <code>card_size</code> and the same resource and animation APIs.</p>
+<p><img src="assets/dock.png" alt="Card Layouts dock showing enabled layouts, the selected ID, tags, scene path and preview"></p>
+<h3>Connect the face to card data</h3>
+<p>Use the <code>MyCardResource</code> and unique <code>NameLabel</code> from <a href="first-card.html">Your first card</a>. This variation shows the title in uppercase and changes its color when the card has at least five attack.</p>
+
+<pre><code class="language-gdscript">@tool
+extends CardLayout
+
+@onready var name_label: Label = %NameLabel
+
+func _update_display() -&gt; void:
+    var data := card_resource as MyCardResource
+    name_label.text = data.card_title.to_upper() if data else "Preview"
+    name_label.modulate = Color.GOLD if data and data.attack &gt;= 5 else Color.WHITE
+    display_updated.emit()
+</code></pre>
+
+<p>The layout can update many times. Setting the color in both branches clears the highlight when attack drops below five. Keep <code>display_updated.emit()</code> so listeners know when the face is ready.</p>
+<h3>Register a reusable type</h3>
+<p>To offer a reusable custom type in the creation dialog, give its script a <code>class_name</code> and extend <code>CardLayout</code> or a layout subclass. Use <code>@tool</code> for editor previews, and a constructor with no required arguments. The picker refreshes whenever you click <strong>New</strong>.</p>
+
+<pre><code class="language-gdscript">@tool
+class_name FoilCardLayout extends CardViewportLayout
+
+# Optional: provide a scene with your shader and required child nodes.
+# This runs before _ready(), so avoid @onready references here.
+func get_layout_template() -&gt; PackedScene:
+    return load("res://cards/foil_template.tscn")
+</code></pre>
+
+<p>Without an override, the type inherits its base's starter scene. The template root must be a <code>CardLayout</code>. The created scene receives your selected script, a new layout ID, and its tags.</p>
+
+<h2>Preview and animate a face</h2>
+<p>A layout’s direct children fill its bounds. Nest Controls inside a container to arrange labels and artwork. A zero <code>card_size</code> uses the scene’s size, with a fallback of 80 × 112. Changing the size at runtime updates the card and its container.</p>
+<p>The editor shows saved visuals even when the script is inactive. Use <code>@tool</code> to preview data-driven values. To preview a full hand, enable <code>CardContainer.preview_enabled</code>, choose the layout and adjust <code>preview_card_count</code>. Zero uses the hand limit or the default preview count. Turn on the container and shape bounds to see where cards would overflow.</p>
+<p>Preview cards exist only in the editor. Custom shape and container scripts also need <code>@tool</code> to run their preview code. Without it, a custom shape falls back to a stack.</p>
+<h3>Animate a flip</h3>
+<p>Assign a <code>FadeCardAnimation</code> to the layout’s <strong>Flip In Animation</strong> in the Inspector, or override the transition on the layout script. If you replace a flip or focus method, emit its start and completion signals yourself. The built-in methods already do this when you call the parent implementation.</p>
+<pre data-check="FlipTransition"><code class="language-gdscript">extends CardLayout
+
+func _flip_in() -> void:
+    flip_in_started.emit()
+    modulate.a = 0.0
+    var tween := create_tween()
+    tween.tween_property(self, "modulate:a", 1.0, 0.2)
+    await tween.finished
+    flip_in_completed.emit()
+</code></pre>
+<p>For a repeating effect, set the container’s <code>idle_animation</code> to a looping <code>BobCardAnimation</code>. It animates the face relative to its resting position. Adjust <code>phase_variance</code> to spread the movement across the hand.</p>
+
+<h2>Change a standard card</h2>
+<p>In <a href="dealing.html">Deal a hand</a>, add this method to the game script and call <code>make_shiny(hand.get_card_at(0))</code> after <code>await _deal(5)</code>. The first card should shimmer.</p>
+
+<pre><code class="language-gdscript">func make_shiny(card: Card) -&gt; void:
+    var data := card.card_data.duplicate() as StandardCardResource
+    data.is_shiny = true
+    card.card_data = data
+    card.refresh_layout()
+</code></pre>
+
+<p>Duplicating the definition keeps the change local to one card. The <a href="../../examples/cards/standard_deck/standard_layout.gd">standard layout</a> reads <code>is_shiny</code>, enables the shader named <code>shine</code> and updates live effects. Flipping back to the front rebuilds the face from the changed resource.</p>
+
+<h2>Apply a shader stack</h2>
+<p>To use the viewport example in another project, copy <code>examples/cards/viewport_layout</code> into the project at the same path. For viewport effects, add ShaderMaterials to the layout's <strong>Shader Stack</strong> and give
+each material a unique <strong>Resource Name</strong>, such as <code>Foil</code>. Entries run top to bottom.
+If your Foil shader declares a float uniform called <code>strength</code>, this snippet sets it and then tweens it to full intensity.</p>
+
+<pre><code class="language-gdscript">var face := card.get_layout() as CardViewportLayout
+if face and face.set_shader_parameter(&amp;"Foil", &amp;"strength", 0.6):
+    var foil := face.get_shader_material(&amp;"Foil")
+    create_tween().tween_property(foil, "shader_parameter/strength", 1.0, 0.3)
+</code></pre>
+
+<p>The viewport draws the child Controls into a texture. Each canvas shader receives the preceding result as <code>TEXTURE</code>. Empty entries and non-canvas shaders are skipped. Select an effect by its array index or unique Resource Name. Indices include disabled and empty entries. Lookups by a missing or ambiguous name return <code>null</code> or <code>false</code>.</p>
+<p><code>shader_stack</code> holds the source materials. Reassign the array after adding, reordering or removing entries. Use <code>CardViewportLayout.get_shader_material()</code> to edit a live material. Shader code and texture resources are shared across cards.</p>
+<p>Materials are isolated per card at runtime. If you tween an intermediate pass, keep <strong>Live Effects</strong> on during the tween. The final pass draws directly to the canvas.</p>
+<h3>Alpha and texture coordinates</h3>
+<p>Use <code>STRAIGHT</code> for standard <code>canvas_item</code> shaders with <code>blend_mix</code>. It converts the viewport pixels to straight RGB before each pass. With <code>PREMULTIPLIED</code>, every shader must use <code>render_mode blend_premul_alpha</code> and adjust RGB whenever it changes alpha. Mixing these conventions can darken translucent edges.</p>
+<p>UVs include <code>effect_padding</code>. If a glow is clipped in an intermediate pass, increase the padding. <code>TEXTURE_PIXEL_SIZE</code> describes the scaled capture, so account for <code>render_scale</code> when positioning the effect.</p>
+<p>Padding leaves the card’s layout and click bounds unchanged. Intermediate geometry is clipped to the capture. The last shader can expand its geometry on the main canvas. A screen-reading shader sees a different viewport depending on its place in the stack.</p>
+<h3>Control rendering cost</h3>
+<table>
+<thead>
+<tr>
+<th>What changes</th>
+<th>Setting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The text or art rarely changes</td>
+<td>Turn off <strong>Live Source</strong>. Call <code>request_render()</code> after editing a child Control.</td>
+</tr>
+<tr>
+<td>Only the last shader animates</td>
+<td>Turn off <strong>Live Effects</strong>. The final canvas shader continues to run.</td>
+</tr>
+<tr>
+<td>An intermediate shader changes</td>
+<td>Use <code>set_shader_parameter()</code> to refresh downstream passes. After direct material edits with live effects off, call <code>request_shader_render()</code> for that effect.</td>
+</tr>
+</tbody>
+</table>
+<p>Hidden layouts disable captures. Bypassing an effect releases its passes and keeps its uniform values. For N active effects the stack uses N capture targets in premultiplied mode and 2N in straight mode. An empty stack uses one source target. Halving <code>render_scale</code> reduces the pixel area to roughly a quarter. See <code>CardViewportLayout</code> for the shader methods.</p>
+
+<h2>Card Layouts Panel</h2>
+<p>The <strong>Card Layouts</strong> panel manages your layouts in a movable editor dock. Use the dock tab menu to move it to either side, the bottom, or a floating window. Godot remembers its position. Reopen a closed panel from <strong>Editor → Editor Docks → Card Layouts</strong>.</p>
+<p>The list and details sit side by side in wide docks and stack vertically in narrow docks. Drag the divider to resize them. Search, tag filters, and scene shortcuts stay available in either layout.</p>
+<h3>Features</h3>
+<ul>
+  <li><strong>View All Layouts</strong> - See every layout in your project at a glance</li>
+  <li><strong>Search &amp; Filter</strong> - Find layouts by name or filter by tags</li>
+  <li><strong>Create New Layouts</strong> - Click <strong>New</strong>, choose a built-in or custom layout type, and set its unique ID and optional tags</li>
+  <li><strong>Edit Layout Properties</strong> - Select a layout to edit its ID and tags in the details panel</li>
+  <li><strong>Enable/Disable Layouts</strong> - Toggle the checkbox to control which layouts are loaded at runtime</li>
+  <li><strong>Delete Layouts</strong> - Remove layouts you no longer need (deletes the scene file)</li>
+  <li><strong>Open Scene</strong> - Click the open icon to jump directly to the layout scene</li>
+</ul>
+<h3>How It Works</h3>
+<p>The panel reads layout metadata from saved scene files and caches the results without instantiating the scenes.</p>
+<p>Layouts are identified by metadata on the root node:</p>
+<ul>
+  <li><code>metadata/is_layout = true</code></li>
+  <li><code>metadata/layout_id = "your_unique_id"</code></li>
+  <li><code>metadata/tags = ["optional", "tags"]</code></li>
+</ul>
+<p>When you create or modify layouts through the panel, it automatically:</p>
+<ol>
+  <li>Updates the scene file metadata</li>
+  <li>Regenerates the <code>LayoutID</code> constants file for autocomplete</li>
+</ol>
+<hr>
+
+<h3>Use generated layout IDs</h3>
+<p>Choose a valid GDScript identifier for each ID. The dock writes normalized, sorted constants to <code>res://addons/simple_cards/layout_ids.gd</code>. After creating <code>my_card_front</code>, use <code>LayoutID.MY_CARD_FRONT</code> for autocomplete. To set default faces for all cards in a project with the standard deck installed, run this on a Node at startup.</p>
+<pre data-check="DefaultFaces"><code class="language-gdscript">extends Node
+
+func _ready() -> void:
+    CardGlobal.def_front_layout = LayoutID.STANDARD_LAYOUT
+    CardGlobal.def_back_layout = LayoutID.STANDARD_BACK_LAYOUT
+</code></pre>
+<p>Use <code>LayoutID.is_valid()</code> to check IDs from save files and <code>LayoutID.get_all()</code> to list the enabled IDs.</p>
+
+<h2>Export layouts</h2>
+<p>Keep the plugin enabled and use <strong>Export all resources</strong>. The export plugin includes the layout-cache JSON. For selected-resource exports, explicitly include every layout scene and card resource used at runtime.</p>
+<p>Commit <code>addons/simple_cards/editor/layout_cache.json</code>: it stores enabled/disabled choices as well as discovered layouts. Do not edit the generated <code>layout_ids.gd</code> by hand. See <a href="architecture.html">Architecture</a> for cache ownership and validation.</p>

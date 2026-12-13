@@ -3,8 +3,11 @@
 extends RefCounted
 
 const ADDON := "addons/simple_cards"
-const PROJECT_DIRECTORIES := ["addons", "examples", "github", "tests", "tools", ".github"]
-const PROJECT_FILES := ["project.godot", "README.md", "LICENSE", ".godotrc", ".gitignore", ".gitattributes", ".editorconfig"]
+const PROJECT_DIRECTORIES := ["addons", "examples", "github", "docs", "tests", "tools", ".github"]
+const PROJECT_FILES := [
+	"project.godot", "README.md", "LICENSE", ".godotrc", ".gitignore", ".gitattributes", ".editorconfig",
+	"docs/.gdignore", "github/.gdignore",
+]
 
 
 func build() -> String:
@@ -69,7 +72,7 @@ func _collect(directory: String, result: Array[String]) -> void:
 			continue
 		result.append(directory.path_join(file))
 	for child in DirAccess.get_directories_at("res://" + directory):
-		if child.begins_with("."):
+		if child.begins_with(".") or (directory == "docs" and child in ["node_modules", "dist"]):
 			continue
 		_collect(directory.path_join(child), result)
 	result.sort()

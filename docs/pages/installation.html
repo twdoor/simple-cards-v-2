@@ -1,0 +1,27 @@
+<h1>Installation</h1>
+<p>Simple Cards requires <strong>Godot 4.7.2 or newer</strong>. To explore the addon before installing it in your game, <a href="examples.html">run the example project</a>.</p>
+
+<h2>Copy the addon</h2>
+<ol>
+  <li>Clone the <a href="https://github.com/twdoor/simple-cards-v-2">repository</a> to follow these guides. They track the main branch and may include changes since the <a href="https://github.com/twdoor/simple-cards-v-2/releases/latest">latest release</a>.</li>
+  <li>Copy the <code>addons/simple_cards/</code> folder into your project's <code>addons/</code> directory. Create that directory if needed.</li>
+  <li>Check that the plugin file is at <code>res://addons/simple_cards/plugin.cfg</code> and open your project in Godot.</li>
+</ol>
+
+<h2>Enable the plugin</h2>
+<p>Open <strong>Project → Project Settings → Plugins</strong> and enable <strong>SimpleCards</strong>. The plugin registers the <code>CardGlobal</code> autoload and opens the <strong>Card Layouts</strong> dock.</p>
+<p><img src="assets/plugins.png" alt="SimpleCards enabled in the Plugins tab of Project Settings"></p>
+<p>If the dock is closed, reopen it from <strong>Editor → Editor Docks → Card Layouts</strong>. If the plugin is missing from the list, check the path to <code>plugin.cfg</code> for an extra directory left over from extracting the archive.</p>
+<p>For a custom deck, you can now <a href="first-card.html">create your first card</a> using only the addon.</p>
+
+<h2>Use the standard deck</h2>
+<p>The <a href="dealing.html">dealing tutorial</a> uses the 52-card deck shipped with the example project. If you opened the repository itself, these files are already in place.</p>
+<ol>
+  <li>For a separate project, copy <a href="../../examples/cards">examples/cards/</a> to <code>res://examples/cards/</code>. Preserve the directory names. The front scene in <code>standard_deck/</code> extends <code>CardViewportLayout</code> from <code>viewport_layout/</code>.</li>
+  <li>Let Godot import the files, then use the circular refresh button in <strong>Card Layouts</strong>. Confirm that <code>standard_layout</code> and <code>standard_back_layout</code> are both enabled.</li>
+  <li>Open <code>res://examples/cards/standard_deck/standard_deck.tres</code>. Its <strong>Cards</strong> array should have 52 entries.</li>
+</ol>
+<p>If Godot reports a missing <code>LayoutID.STANDARD_LAYOUT</code>, refresh the dock after importing the scenes and reload the project. The plugin regenerates the available constants from enabled layouts.</p>
+
+<h2>Export your game</h2>
+<p>Keep the plugin enabled and use <strong>Export all resources</strong>. For selected-resource exports, include every card resource and layout scene used at runtime. See <a href="layouts.html#export-layouts">Export layouts</a> for details about the layout cache.</p>

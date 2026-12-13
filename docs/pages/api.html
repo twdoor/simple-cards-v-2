@@ -1,0 +1,364 @@
+<section>
+<h2>Cards and faces</h2>
+
+<article>
+<h3>Card</h3>
+<p>A clickable, draggable card. Each instance has its own face and position. Its <code>CardResource</code> can be shared with other cards.</p>
+<p>Attach this script to a Control to flip a card on click. <a href="first-card.html">Your first card</a> adds custom data and a face.</p>
+
+<pre><code class="language-gdscript">extends Control
+
+func _ready() -&gt; void:
+    var card := Card.new()
+    add_child(card)
+    card.position = Vector2(120, 80)
+    card.card_clicked.connect(func(clicked: Card): clicked.flip())
+</code></pre>
+</article>
+
+<article>
+<h3>Card.MoveConfig</h3>
+<p>Controls where a card enters a container, which face it shows and how long the transfer takes.</p>
+<p>Insert a card at the start of a hand. Leave the second argument at <code>-1</code> to append it instead. See <a href="dealing.html">Deal a hand</a> for a staggered deal or <a href="movement.html#animate-a-curved-path">animate a curved path</a>.</p>
+
+<pre><code class="language-gdscript">func reveal_first(card: Card, hand: CardHand) -&gt; bool:
+    var move := Card.MoveConfig.new(0.25, 0)
+    move.face = Card.MoveFace.FRONT
+    return await card.move_to(hand, move)
+</code></pre>
+</article>
+
+<article>
+<h3>CardResource</h3>
+<p>A reusable card definition with layout IDs and optional snapshot data. Extend it to add game-specific fields.</p>
+<p>Save this as a script, then create a SpellResource in the FileSystem dock. Choose a front layout in the Inspector as in <a href="first-card.html">Your first card</a>.</p>
+
+<pre><code class="language-gdscript">@tool
+class_name SpellResource
+extends CardResource
+
+@export var title := "Spark"
+@export_range(0, 10) var cost := 2
+</code></pre>
+</article>
+
+<article>
+<h3>CardLayout</h3>
+<p>A Control tree that draws one face of a card. It receives data through <code>card_resource</code> and can animate flips and focus changes.</p>
+<p>Use the unique label from <a href="first-card.html">Your first card</a>. This face shows the definition ID and handles an empty editor preview.</p>
+
+<pre><code class="language-gdscript">@tool
+extends CardLayout
+
+@onready var label: Label = %NameLabel
+
+func _update_display() -&gt; void:
+    label.text = str(card_resource.get_definition_id()) if card_resource else "Preview"
+    display_updated.emit()
+</code></pre>
+</article>
+
+<article>
+<h3>CardViewportLayout</h3>
+<p>An optional layout from the examples that renders child Controls into a texture and runs a stack of shaders over it.</p>
+<p>Toggle the effect named <code>shine</code> on a standard front. This changes the current face only. To persist the change across flips, update the resource as shown in <a href="layouts.html#change-a-standard-card">Card layouts</a>.</p>
+
+<pre><code class="language-gdscript">func highlight(card: Card, enabled: bool) -&gt; void:
+    var face := card.get_layout() as CardViewportLayout
+    if face:
+        face.live_effects = enabled
+        face.set_shader_enabled(&amp;"shine", enabled)
+</code></pre>
+</article>
+</section>
+
+<section>
+<h2>Containers and drops</h2>
+
+<article>
+<h3>CardContainer</h3>
+<p>Base class for hands, piles and slots. It owns the order of the cards and checks whether transfers can enter.</p>
+<p>Move a whole selection together. A failed group transfer leaves both containers unchanged. Use <code>move_cards_to()</code> when partial success is acceptable.</p>
+
+<pre><code class="language-gdscript">func play_run(source: CardContainer, target: CardContainer,
+        run: Array[Card]) -&gt; bool:
+    if run.is_empty():
+        return false
+    return source.move_group_to(run, target)
+</code></pre>
+</article>
+
+<article>
+<h3>CardHand</h3>
+<p>Arranges interactive cards with a shape. Players can reorder a hand or drag a run of cards together.</p>
+<p>Attach this script to a Control and drag one card past another. The hand uses the built-in faces. <a href="dealing.html">Deal a hand</a> replaces them with a standard deck.</p>
+
+<pre><code class="language-gdscript">extends Control
+
+func _ready() -&gt; void:
+    var hand := CardHand.new()
+    hand.shape = LineShape.new(0, 480, 96)
+    hand.enable_reordering = true
+    add_child(hand)
+    for i in 5:
+        var card := Card.new()
+        add_child(card)
+        card.move_to(hand)
+</code></pre>
+</article>
+
+<article>
+<h3>CardPile</h3>
+<p>A stack of disabled cards. Its last card is on top. Set <code>show_cards</code> to display the stack.</p>
+<p>Deal up to three face-up cards and report how many left the pile. See <a href="dealing.html">Deal a hand</a> to create and refill the pile.</p>
+
+<pre><code class="language-gdscript">func draw_three(pile: CardPile, hand: CardHand) -&gt; int:
+    var move := Card.MoveConfig.new(0.2)
+    move.face = Card.MoveFace.FRONT
+    return await pile.deal_to(hand, 3, move, 0.08)
+</code></pre>
+</article>
+
+<article>
+<h3>CardSlot</h3>
+<p>Holds one card and handles drops, swapping and locking. Override <code>_check_conditions()</code> to restrict incoming cards.</p>
+<p>Attach this to a CardSlot. Only face-up cards may enter. After the first successful drop the slot locks until the game calls <code>unlock()</code>.</p>
+
+<pre><code class="language-gdscript">extends CardSlot
+
+func _check_conditions(card: Card) -&gt; bool:
+    return card.is_front_face
+
+func _handle_card_dropped_on(_card: Card) -&gt; void:
+    lock()
+</code></pre>
+</article>
+
+<article>
+<h3>CardMat</h3>
+<p>A drop area that reports the source and the dragged cards to your game. Choose the destination in your handler.</p>
+<p>Attach this script to a mat and assign a different container to <strong>Target</strong> in the Inspector. <a href="examples.html#solitaire">Solitaire</a> adds rules for the entire run.</p>
+
+<pre><code class="language-gdscript">extends CardMat
+
+@export var target: CardContainer
+
+func _handle_dropped_group(source: CardContainer, group: Array[Card]) -&gt; void:
+    if source and target and source != target:
+        source.move_group_to(group, target)
+</code></pre>
+</article>
+</section>
+
+<section>
+<h2>Decks and state</h2>
+
+<article>
+<h3>CardDeck</h3>
+<p>An ordered collection of card definitions. A <code>CardDeckManager</code> creates live cards from those entries.</p>
+<p>With the <a href="installation.html#use-the-standard-deck">standard deck installed</a>, run this on a Node. Editing the subset array leaves the original deck intact. Both decks still share their definitions.</p>
+
+<pre><code class="language-gdscript">extends Node
+
+func _ready() -&gt; void:
+    var full := preload("res://examples/cards/standard_deck/standard_deck.tres")
+    var small := CardDeck.new()
+    small.cards.assign(full.cards.slice(0, 6))
+    print(small.get_size()) # 6
+</code></pre>
+</article>
+
+<article>
+<h3>CardDeckManager</h3>
+<p>Creates one card per deck entry, clears and fills the starting pile, then optionally shuffles it.</p>
+<p>Call this on a Node with a deck and a pile already in the scene. Connect to <code>card_created</code> before setup to customize each card. If no starting pile is assigned, setup creates a child pile.</p>
+
+<pre><code class="language-gdscript">func prepare(deck: CardDeck, pile: CardPile) -&gt; void:
+    var manager := CardDeckManager.new()
+    manager.shuffle_on_setup = false
+    add_child(manager)
+    manager.setup(deck, pile)
+    print(pile.get_card_count())
+</code></pre>
+</article>
+
+<article>
+<h3>CardTable</h3>
+<p>Captures and restores named containers. A visibility callback can hide card identities from another player.</p>
+<p>Build a separate view per player. Each card in the draw pile becomes a null entry. See <a href="multiplayer.html">Multiplayer</a> for definitions, restoration and handling private data.</p>
+
+<pre><code class="language-gdscript">func view_for(draw: CardPile, hand: CardHand) -&gt; Dictionary:
+    var table := CardTable.new({&amp;"draw": draw, &amp;"hand": hand})
+    return table.get_snapshot(func(card: Card):
+        return hand.has_card(card)
+    )
+</code></pre>
+</article>
+
+<article>
+<h3>CardGlobal</h3>
+<p>The autoload that tracks the held card, cursor and available layouts. Enabling the plugin registers it for the project.</p>
+<p>Check a layout ID at runtime. If the ID is missing, verify that the scene is enabled in the <a href="layouts.html#card-layouts-panel">Card Layouts dock</a>.</p>
+
+<pre><code class="language-gdscript">extends Node
+
+func _ready() -&gt; void:
+    if CardGlobal.has_layout(&amp;"my_card_front"):
+        print(CardGlobal.get_layout_path(&amp;"my_card_front"))
+    else:
+        print(CardGlobal.get_available_layouts())
+</code></pre>
+</article>
+
+<article>
+<h3>LayoutID</h3>
+<p>Generated constants for the enabled layout IDs in this project. The standard deck entries appear only in projects with those layouts.</p>
+<p>Choose a fallback for an ID loaded from a save. Use the Card Layouts dock to regenerate constants after editing a layout.</p>
+
+<pre><code class="language-gdscript">func choose_face(saved_id: StringName) -&gt; StringName:
+    if LayoutID.is_valid(saved_id):
+        return saved_id
+    return LayoutID.DEFAULT
+</code></pre>
+</article>
+</section>
+
+<section>
+<h2>Shapes</h2>
+
+<article>
+<h3>ContainerShape</h3>
+<p>Computes the center position and rotation of each card in container coordinates. Extend it to design a new arrangement.</p>
+<p>Save this as a new shape script and assign a StairShape resource to a hand. Each card steps 30 pixels right and 12 pixels down.</p>
+
+<pre><code class="language-gdscript">@tool
+class_name StairShape
+extends ContainerShape
+
+func _compute_raw_cards(cards: Array[Card]) -&gt; LayoutResult:
+    var result := LayoutResult.new()
+    for i in cards.size():
+        result.positions.append(cards[i].pivot_offset + Vector2(30, 12) * i)
+        result.rotations.append(0.0)
+    return result
+</code></pre>
+</article>
+
+<article>
+<h3>ContainerShape.LayoutResult</h3>
+<p>Parallel arrays of card centers and rotations returned by a shape. Values at index i belong to the same card.</p>
+<p>Inspect the result without moving any nodes. Rotations use radians, so convert them for display in degrees.</p>
+
+<pre><code class="language-gdscript">func inspect_row(hand: CardHand) -&gt; void:
+    var row := LineShape.new()
+    var result := row.compute_layout(hand.get_cards())
+    for i in result.positions.size():
+        print(result.positions[i], " at ", rad_to_deg(result.rotations[i]))
+</code></pre>
+</article>
+
+<article>
+<h3>LineShape</h3>
+<p>Lays out cards along a straight line and reduces their spacing when they would exceed the available width.</p>
+<p>Use a left-aligned row for a hand that fills from the start. The spacing is measured between card centers.</p>
+
+<pre><code class="language-gdscript">func align_left(hand: CardHand) -&gt; void:
+    var row := LineShape.new(0, 480, 96)
+    row.alignment = LineShape.Alignment.BEGIN
+    hand.shape = row
+</code></pre>
+</article>
+
+<article>
+<h3>ArcShape</h3>
+<p>Fans cards around a circle with a configurable radius, angle, orientation and spacing.</p>
+<p>Switch an existing hand to an upward fan. <a href="dealing.html#fan-out-the-cards">Compare the screenshots</a> with the same cards in a line.</p>
+
+<pre><code class="language-gdscript">func fan(hand: CardHand) -&gt; void:
+    hand.shape = ArcShape.new(400, 60, 270, 92)
+</code></pre>
+</article>
+
+<article>
+<h3>GridShape</h3>
+<p>Arranges cards in rows or columns with separate horizontal and vertical spacing.</p>
+<p>Show up to twelve choices in a four-column hand. The fifth card starts the second row.</p>
+
+<pre><code class="language-gdscript">func show_choices(hand: CardHand) -&gt; void:
+    hand.max_cards = 12
+    hand.shape = GridShape.new(4, 3, 96, 128, true)
+</code></pre>
+</article>
+
+<article>
+<h3>StackShape</h3>
+<p>Stacks cards in one location with optional position and angle variation.</p>
+<p>Make a visible discard pile with slight rotations. A fixed seed keeps the variation repeatable.</p>
+
+<pre><code class="language-gdscript">func scatter(pile: CardPile) -&gt; void:
+    var stack := StackShape.new()
+    stack.randomization_enabled = true
+    stack.random_seed = 42
+    stack.max_rotation_degrees = 6.0
+    pile.shape = stack
+    pile.show_cards = true
+</code></pre>
+</article>
+</section>
+
+<section>
+<h2>Animations</h2>
+
+<article>
+<h3>CardAnimationResource</h3>
+<p>Base resource for reusable layout animations. Assign an animation to a layout transition or a container's idle animation.</p>
+<p>This custom focus animation restores the face to its normal scale. Save the script and assign a ResetZoom resource to <strong>Focus Out Animation</strong>.</p>
+
+<pre><code class="language-gdscript">class_name ResetZoom
+extends CardAnimationResource
+
+func play_animation(layout: CardLayout) -&gt; void:
+    layout.scale = Vector2.ONE
+</code></pre>
+</article>
+
+<article>
+<h3>BobCardAnimation</h3>
+<p>Moves a card face up and down. Set a phase difference to spread the movement across a hand.</p>
+<p>Give a hand a repeating idle animation with one cycle per second.</p>
+
+<pre><code class="language-gdscript">func animate_hand(hand: CardHand) -&gt; void:
+    var bob := BobCardAnimation.new()
+    bob.looping = true
+    bob.amplitude = 4.0
+    bob.frequency = 1.0
+    hand.idle_animation = bob
+</code></pre>
+</article>
+
+<article>
+<h3>ScaleCardAnimation</h3>
+<p>Tweens the scale of a card face and sets its drawing order.</p>
+<p>Use separate resources for entering and leaving focus. The second returns the face to its original scale.</p>
+
+<pre><code class="language-gdscript">func zoom_on_focus(face: CardLayout) -&gt; void:
+    var zoom := ScaleCardAnimation.new()
+    zoom.scale_value = Vector2(1.1, 1.1)
+    face.focus_in_animation = zoom
+    face.focus_out_animation = ScaleCardAnimation.new()
+</code></pre>
+</article>
+
+<article>
+<h3>FadeCardAnimation</h3>
+<p>Tweens a layout's opacity during a transition.</p>
+<p>Fade in a face as it becomes visible. Use <code>FadeCardAnimation.Fade.OUT</code> for the outgoing face.</p>
+
+<pre><code class="language-gdscript">func fade_in(face: CardLayout) -&gt; void:
+    var fade := FadeCardAnimation.new()
+    fade.fade_type = FadeCardAnimation.Fade.IN
+    fade.fade_duration = 0.15
+    face.flip_in_animation = fade
+</code></pre>
+</article>
+</section>

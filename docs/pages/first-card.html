@@ -1,0 +1,125 @@
+<h1>Create your first card</h1>
+<p>This tutorial creates a card with a custom title, displays it in a scene, and moves it into a hand. First, <a href="installation.html">install and enable the addon</a> in Godot 4.7.2 or newer.</p>
+
+<h2>1. Define the card data</h2>
+<p>Create a <code>cards</code> folder, then save this script as <code>res://cards/my_card_resource.gd</code>.</p>
+
+<pre><code class="language-gdscript">@tool
+class_name MyCardResource
+extends CardResource
+
+@export var card_title: String = "First card"
+@export var attack: int = 3
+</code></pre>
+
+<p><code>CardResource</code> is abstract, so create your own subclass. <code>@tool</code> enables its layout dropdowns in the Inspector. Resources describe cards. <code>Card</code> nodes are the instances you interact with during play.</p>
+<p>Save the script. In the FileSystem dock, create a new <strong>MyCardResource</strong> resource and save it as <code>res://cards/my_card.tres</code>.</p>
+
+<h2>2. Build the face</h2>
+<p>In <strong>Card Layouts</strong>, click <strong>New</strong>. Choose <strong>CardLayout</strong>, enter <code>my_card_front</code> as the layout ID and add the optional tag <code>front</code>. Set <strong>Save Scene As</strong> to <code>res://cards/my_card_front.tscn</code> and click <strong>Create</strong>.</p>
+<p><img src="assets/new-layout.png" alt="New Card Layout dialog filled in with the type, layout ID, tag and destination"></p>
+<p>Open the new scene and set the root's <strong>Card Size</strong> to <code>160 × 224</code>. Expand <code>PanelContainer</code> and rename its existing <code>Label</code> to <code>NameLabel</code>. Right-click the label and enable <strong>Access as Unique Name</strong>. Set <strong>Vertical Alignment</strong> to <strong>Center</strong>.</p>
+<p>Create <code>res://cards/my_card_front.gd</code> with the following code. Assign it to the <strong>Script</strong> property of the new scene's root. Keep the root and its layout metadata intact, and leave the addon's shared <code>card_layout.gd</code> unchanged.</p>
+
+<pre><code class="language-gdscript">@tool
+extends CardLayout
+
+@onready var name_label: Label = %NameLabel
+
+func _update_display() -&gt; void:
+    var data := card_resource as MyCardResource
+    if data:
+        name_label.text = "%s\nATK %d" % [data.card_title, data.attack]
+    else:
+        name_label.text = "No card data"
+    display_updated.emit()
+</code></pre>
+
+<p><code>_update_display()</code> receives data through <code>card_resource</code>. The empty preview reads “No card data” until a resource is assigned. Add more Controls and exported resource fields as your design grows.</p>
+<p>Save the scene and refresh the Card Layouts dock. Make sure the layout is enabled.</p>
+
+<h2>3. Assign the face to the resource</h2>
+<p>Open <code>my_card.tres</code> in the Inspector. Set <strong>Front Layout Name</strong> to <code>my_card_front</code>. Leave <strong>Back Layout Name</strong> empty to use the default back.</p>
+<p><img src="assets/inspector.png" alt="MyCardResource in the Inspector with First card, attack 3 and the my_card_front layout"></p>
+<p>This assignment connects your data to your custom face. Creating a layout alone does not assign it to cards. Empty or unavailable IDs fall back to the built-in faces.</p>
+
+<h2>4. Display a card</h2>
+<p>Create a new scene with a <code>Control</code> root and attach this script.</p>
+
+<pre><code class="language-gdscript">extends Control
+
+func _ready() -&gt; void:
+    var data := preload("res://cards/my_card.tres")
+    var card := Card.new(data)
+    add_child(card)
+    card.position = Vector2(200, 150)
+    card.card_clicked.connect(_on_card_clicked)
+
+func _on_card_clicked(card: Card) -&gt; void:
+    card.flip()
+</code></pre>
+
+<p>Save the scene and press <strong>F6</strong>. You should see “First card” above “ATK 3”. Drag it to move it. Click without dragging to flip it.</p>
+<p><img src="assets/first-card.png" alt="Running card with the title First card and ATK 3 centered on the face"></p>
+<p>Try changing <strong>Attack</strong> on <code>my_card.tres</code> to <code>7</code>. Save and run again. The same layout now reads “ATK 7”.</p>
+
+<h2>5. Move the card into a hand</h2>
+<p>Add a <code>CardHand</code> child named <code>Hand</code> to the game scene. Give it a visible rectangle, for example position <code>(100, 300)</code> and size <code>(600, 224)</code>, and assign a <code>LineShape</code> resource to its <strong>Shape</strong> property.</p>
+<p>Replace the game script with the following code and press <strong>F6</strong>.</p>
+
+<pre><code class="language-gdscript">extends Control
+
+@onready var hand: CardHand = $Hand
+
+func _ready() -&gt; void:
+    var data := preload("res://cards/my_card.tres")
+    var card := Card.new(data)
+    add_child(card)
+    card.position = Vector2(200, 150)
+    await card.move_to(hand)
+</code></pre>
+
+<p>The card joins the hand immediately. <code>await card.move_to(hand)</code> returns <code>true</code> when the card reaches its position, even if another card joins during the animation. It returns <code>false</code> if the move is rejected or interrupted. Leave out <code>await</code> to start several moves together.</p>
+<p>Loaded resources can be shared by multiple cards. If you plan to change data independently per card, duplicate the resource before passing it to <code>Card.new()</code>.</p>
+
+<pre><code class="language-gdscript">var data := preload("res://cards/my_card.tres").duplicate() as MyCardResource
+</code></pre>
+
+<h2>Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Card Layouts dock is missing</td>
+<td>Enable the plugin. Reopen a closed dock from <strong>Editor → Editor Docks → Card Layouts</strong>.</td>
+</tr>
+<tr>
+<td>The card shows the default face</td>
+<td>Save and refresh the layout, enable it, and select its ID on the card resource.</td>
+</tr>
+<tr>
+<td><code>%NameLabel</code> is missing</td>
+<td>Name the Label <code>NameLabel</code> and enable <strong>Access as Unique Name</strong>.</td>
+</tr>
+<tr>
+<td>The custom face is blank</td>
+<td>Assign the expected resource type and check the Output panel for script errors.</td>
+</tr>
+<tr>
+<td>Preview does not show resource data</td>
+<td>Add <code>@tool</code> to the layout script and assign card data to the previewed card.</td>
+</tr>
+<tr>
+<td>Layout works in the editor but not in an export</td>
+<td>Follow the <a href="layouts.html#export-layouts">export requirements</a>.</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Next steps</h2>
+<p><a href="dealing.html">Deal a five-card hand</a> and add a discard pile. Read <a href="layouts.html">Card layouts</a> for custom layout types and shader effects, or the <a href="api.html">API reference</a> for container acceptance, transfer options, and signals.</p>

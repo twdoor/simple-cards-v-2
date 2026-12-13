@@ -1,0 +1,346 @@
+<h1>Changelog</h1>
+<p>This history includes changes on the main branch ahead of the plugin version. For the multiplayer changes in 2.15, see <a href="multiplayer.html#migrating-from-214">Migrating from 2.14</a>.</p>
+
+<h2>Version 2.15</h2>
+<h3>Changes</h3>
+<ul>
+  <li><strong>Deck Setup</strong>. <code>CardDeckManager.starting_face</code> sets the face of newly created cards and defaults to face down.</li>
+  <li><strong>Pile Previews</strong>. In the Balatro example, clicking the top card of the draw or discard pile opens its preview.</li>
+  <li><strong>Solitaire Stock</strong>. Click the top stock card to draw or the empty stock pile to recycle the waste.</li>
+  <li><strong>Solitaire Undo</strong>. Tableau cards reveal correctly when a layout update interrupts an undo animation.</li>
+  <li><strong>Bulk Transfers</strong>. Deals select their cards at the start. Staggered transfers settle each card as it arrives, so other moves can settle normally during the delay.</li>
+  <li><strong>Movement</strong>. <code>await card.move_to(target)</code> returns <code>true</code> on arrival and <code>false</code> on rejection or cancellation. Rearranging the container during a move preserves its wait and emits <code>move_completed</code> once at the updated destination.</li>
+  <li><strong>Card Lifecycle</strong>. Clickable bounds and pivots follow the active face as it grows, shrinks or changes after a transfer. Focus animations skip layouts that have left the scene.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><strong>Custom Movement</strong>. Return the animation's <code>Tween</code> from <code>Card.MoveConfig.position_callable</code> or <code>null</code> for an instant move. Remove manual <code>move_completed</code> emissions. The card now handles completion.</li>
+  <li><strong>Multiplayer</strong>. Replaced built-in network managers, automatic RPC routing and ownership settings with <a href="multiplayer.html">CardTable snapshots</a>. Card operations always run locally. Games supply named containers, visibility rules and local resource definitions. The renamed <code>macau.tscn</code> example handles its own ENet connection and host decisions.</li>
+  <li><strong>Move Configuration</strong>. <code>Card.MoveConfig.new()</code> accepts duration and insertion index. Pass stagger and batching to the bulk operation, for example <code>source.deal_to(target, count, config, 0.1)</code>.</li>
+  <li><strong>Stack Drops</strong>. <code>CardMat.card_dropped</code> now supplies the source container and the full dragged group. Drop handlers can use <code>source.move_group_to(group, target)</code> to accept or reject the full group. <code>CardHand</code> no longer moves followers after a lead-card transfer.</li>
+  <li><strong>Viewport Layout</strong>. <code>CardViewportLayout</code>, its starter scene, and the alpha conversion shader moved to <code>examples/cards/viewport_layout</code>. Copy that folder into projects that use viewport layouts and update references to the old resource paths. The editor discovers the class like any other <code>CardLayout</code> subclass.</li>
+  <li><strong>Card Faces During Transfers</strong>. Removed <code>CardPile.face_up</code>. Cards keep their current face when transferred to any container. Set <code>Card.MoveConfig.face</code> to <code>Card.MoveFace.FRONT</code> or <code>Card.MoveFace.BACK</code> when a deal or transfer should change the face.</li>
+</ul>
+
+<h2>Version 2.14</h2>
+<h3>Changes</h3>
+<ul>
+  <li><strong>Direct Card Layouts</strong> — <code>CardLayout</code> renders ordinary child Controls directly. <code>CardViewportLayout</code> composes a face into a texture for whole-card shader effects.</li>
+  <li><strong>Shader Stacks</strong> — <code>CardViewportLayout.shader_stack</code> applies ordered ShaderMaterials with per-card material instances, effect bypass, padding, and capture resolution control. The final effect draws directly in the canvas; premultiplied stacks skip alpha-conversion passes.</li>
+  <li><strong>Shader Access And Capture Caching</strong> — Access materials, shaders, and uniforms by index or Resource Name. <code>live_source</code> and <code>live_effects</code> control capture updates; uniform changes refresh only affected effect captures and their dependents. <code>request_shader_render()</code> refreshes cached effects after direct material edits.</li>
+  <li><strong>Movable Card Layouts Dock</strong> — The layout editor supports side, bottom, and floating placements, with responsive list/details arrangements for narrow and wide panels.</li>
+  <li><strong>Custom Layout Templates</strong> — New Layout discovers named <code>CardLayout</code> subclasses and uses their <code>get_layout_template()</code> starter scenes.</li>
+  <li><strong>Layout Metadata Validation</strong> — Layout discovery and editing use root-node metadata. Invalid IDs, duplicate IDs, generated-constant collisions, missing scenes, and invalid template roots are reported before updating the cache and generated constants.</li>
+  <li><strong>StackShape Randomization</strong> — Added per-axis position limits, rotation limits, and a seed. Variation stays stable per card during rearrangement; disabling randomization restores a straight stack.</li>
+  <li><strong>Animation Cleanup</strong> — Interrupted scale, fade, and bob animations finish pending waits during layout teardown. Idle restarts disconnect when cards leave containers, and overlapping focus animations avoid duplicate signal connections.</li>
+  <li><strong>Bobbing Position Stability</strong> — Bobbing restores the layout's resting position when reparented and animates its position without changing face sizing.</li>
+  <li><strong>Card Interaction And Movement</strong> — Pressed cards keep drag detection active after pointer exit. Instant arrangements cancel previous movement tweens instead of leaving them active.</li>
+  <li><strong>Slot Swap Notifications</strong> — Slot-to-slot swaps respect both slots' placement conditions and emit normal remove/add notifications.</li>
+  <li><strong>Network Lifecycle Safety</strong> — Server-authoritative requests resolve when peers disconnect or the manager is removed. Offline cleanup avoids querying an absent multiplayer peer.</li>
+  <li><strong>Network Resource Isolation</strong> — Network-applied card data is isolated per card, preserving resource IDs and source paths without mutating shared templates.</li>
+  <li><strong>Editor Preview Lifecycle</strong> — Card and container previews are restored on tree re-entry. Tool-mode slots no longer run runtime drop detection in the editor.</li>
+  <li><strong>Autoload Registration</strong> — Fresh addon installs resolve card dependencies correctly, and the autoload persists across editor shutdown. Disabling the plugin removes its own autoload.</li>
+  <li><strong>Layout Cache Export</strong> — The export plugin includes the layout-cache JSON, and unchanged generated layout IDs are no longer rewritten.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><strong>Godot 4.7.2 Required</strong> — The addon now requires Godot 4.7.2 or newer. Limited testing on 4.5.2 showed that core gameplay and shaders can run, but the editor plugin fails because <code>EditorDock</code>, <code>add_dock()</code>, and <code>remove_dock()</code> are unavailable, preventing automatic autoload registration. Newer Control corner transforms also render incorrectly. Disabling the plugin and registering <code>CardGlobal</code> manually allows basic runtime use, but 4.5 remains unsupported; multiplayer connections and exports were not tested.</li>
+  <li><strong>Runtime Autoload Renamed</strong> — <code>CG</code> is now <code>CardGlobal</code>. The separate <code>CardGlobal</code> script class and <code>get_instance()</code> lookup were removed; access the autoload directly.</li>
+  <li><strong>Layout Scene Structure</strong> — <code>CardLayout</code> uses a <code>Container</code> root with visual Controls as direct children. Texture-based faces use <code>CardViewportLayout</code> with their Controls inside a child <code>SubViewport</code>.</li>
+</ul>
+
+<h2>Version 2.13</h2>
+<h3>Multiplayer (Experimental)</h3>
+<ul>
+  <li><strong>Built-In Multiplayer Layer</strong> — Added scene-local card network nodes for opt-in, server-authoritative card synchronization. Existing APIs such as <code>Card.move_to()</code>, <code>CardContainer.deal_to()</code>, <code>move_cards_to()</code>, <code>CardPile.shuffle()</code>, <code>Card.flip()</code>, hand reorder, and slot drop/swap now route through the active <code>CardNetworkManager</code> when a multiplayer scene node is registered on <code>CG</code>.</li>
+  <li><strong>Peer-To-Peer Multiplayer Manager</strong> — Added <code>CardPeerToPeerNetwork</code>, a trusted peer-to-peer implementation of <code>CardNetworkManager</code>. Local owners apply card actions and broadcast peer-specific snapshots with animation durations.</li>
+  <li><strong>Network Identity</strong> — <code>Card</code> and <code>CardContainer</code> now expose <code>network_id</code> and <code>network_owner_peer_id</code>. <code>CardDeckManager.network_spawn_cards</code> assigns opaque server-side IDs to spawned cards so duplicate resources still produce distinct runtime cards.</li>
+  <li><strong>Network Visibility Policies</strong> — <code>CardContainer</code> now exposes <code>network_visibility_policy</code> and <code>allow_remote_commands</code>. Supported policies are <code>PUBLIC</code>, <code>OWNER_ONLY</code>, <code>FACE_UP_PUBLIC</code>, and <code>HIDDEN</code>, allowing private hands and hidden piles without serializing card resources to every peer.</li>
+  <li><strong>CardResource Network Serialization</strong> — <code>CardResource</code> now has <code>network_resource_id</code>, <code>get_network_resource_id()</code>, <code>to_network_data()</code>, and <code>apply_network_data()</code>. Default serialization sends only Variant-safe exported primitive data and skips <code>Object</code>, <code>Resource</code>, <code>RID</code>, <code>Callable</code>, <code>Signal</code>, and unsafe nested values.</li>
+  <li><strong>Snapshot And Late Join Support</strong> — <code>CardServerAuthoritativeNetwork</code> can build peer-specific snapshots, create missing client card nodes, apply container orders, and request full snapshots through <code>_request_full_snapshot.rpc_id(1)</code>.</li>
+  <li><strong>Network Animation Durations</strong> — Authoritative card state broadcasts now carry an animation duration so clients tween remote moves instead of snapping cards instantly.</li>
+  <li><strong>Network Idle Animation Restart</strong> — Network-applied card order changes now stop idle animations on source cards and restart idle animations after cards settle into the target container, keeping peer hand animations such as bobbing active after snapshots.</li>
+  <li><strong>Local Face Override</strong> — <code>Card.set_local_face_override()</code> allows one peer to display a card as front or back without changing authoritative <code>is_front_face</code>. This is useful for host-as-player views, spectator views, and private-hand presentation.</li>
+  <li><strong>Multiplayer Documentation</strong> — Added a consolidated multiplayer guide, a custom implementation guide and README/API coverage for the new scene-local multiplayer surface.</li>
+  <li><strong>Macau Multiplayer Example</strong> — Added <code>examples/multiplayer/p2p_macau.tscn</code>, a 2-6 player trusted peer-to-peer sample with host-coordinated Macau rules, private-hand UI masking, one visible local hand, on-demand background network containers, active draw chains, animated updates, and snapshot refresh.</li>
+  <li><strong>Concealed Identity Rotation</strong> — Hidden cards now use per-peer, per-snapshot wire IDs so revealed cards cannot be tracked through hidden piles or shuffles by canonical ID.</li>
+  <li><strong>Authoritative Snapshot Reconciliation</strong> — Applying a full-state payload now frees cards absent from the authoritative snapshot, preventing stale and duplicate client cards after resets.</li>
+  <li><strong>Authoritative Command Results</strong> — Routed bulk moves and slot swaps now return server-approved results when awaited, with command rejection and timeout handling.</li>
+  <li><strong>Hardened Server Defaults And Sample Validation</strong> — Containers deny remote commands and card-data mutation by default; the Macau sample keeps generic remote commands disabled and validates game actions through host-coordinated RPCs.</li>
+</ul>
+<h3>General</h3>
+<ul>
+  <li><strong>Shape Offsets Preserved</strong> — <code>ContainerShape.compute_layout()</code> no longer normalizes every shape to the content bounding box. Shape-defined positions are preserved, so custom offsets and built-in options like <code>LineShape.alignment</code> work correctly.</li>
+  <li><strong>Explicit Built-In Shape Bounds</strong> — Built-in shapes now handle their own bounds fitting where appropriate. <code>LineShape</code> fits its full <code>max_width</code> region while preserving begin/center/end alignment, <code>GridShape</code> and <code>ArcShape</code> fit their generated content to the container origin, and <code>StackShape</code> uses each card's <code>pivot_offset</code> to keep top-left stack placement.</li>
+  <li><strong>Tool-Mode Shapes</strong> — <code>ContainerShape</code>, built-in shapes, and the solitaire <code>FanTailShape</code> are now <code>@tool</code>, allowing editor-time shape previews to call layout code without placeholder-resource errors.</li>
+  <li><strong>Editor Shape Preview</strong> — <code>CardContainer</code> now has an editor-only Preview export group. Containers can display their computed shape footprint in the editor using a selectable reference layout, preview card count, container bounds, and shape bounds.</li>
+  <li><strong>Cleaner Card Base Class</strong> — <code>Card</code> now extends <code>BaseButton</code> instead of <code>Button</code>, keeping press, disabled, focus, and hover behavior while leaving visuals entirely to card layouts.</li>
+  <li><strong>Cross-Container Tween Stability</strong> — Default card movement now tweens in global space while temporarily detached from parent layout transforms, preventing first cards from snapping to an empty target container's anchor before moving into position.</li>
+  <li><strong>Drag Release Focus Stability</strong> — <code>Card</code> now reconciles hover/focus state after drag release and <code>move_to()</code> instead of forcing exit/enter events immediately. This prevents duplicate focus animations and ensures cards moved into non-focusable containers emit focus loss correctly.</li>
+</ul>
+
+<h2>Version 2.12</h2>
+<ul>
+  <li><strong>Layout-Aware Focus Navigation</strong> — <code>ContainerShape</code> now exposes <code>get_focus_neighbor(index, direction, card_count) -&gt; int</code> so each shape defines its own controller/keyboard navigation topology. Default returns 1D sequence (left/right). <code>CardContainer._update_focus_chain()</code> queries the shape, so every container (Hand, Pile, Slot, custom) gets consistent directional input that matches the visible layout — no more hardcoded left/right.</li>
+  <li><strong>LineShape Rotation Awareness</strong> — <code>LineShape.get_focus_neighbor()</code> derives the forward direction from <code>line_rotation</code>. A vertical hand (90°) navigates with up/down; a reversed line (180°) flips left/right.</li>
+  <li><strong>ArcShape Orientation Awareness</strong> — <code>ArcShape.get_focus_neighbor()</code> uses the tangent at <code>arc_orientation</code> to pick the dominant axis. An arc on the right edge of the screen (orientation 0°) navigates with up/down; the default bottom arc (270°) navigates with left/right.</li>
+  <li><strong>GridShape 2D Navigation</strong> — <code>GridShape.get_focus_neighbor()</code> returns proper row/column neighbors in all four directions, respecting <code>arrange_by_rows</code> and partial last rows.</li>
+  <li><strong>Per-Container Focus Toggle</strong> — <code>CardContainer</code> exposes a new <code>cards_focusable: bool = true</code> export. When <code>false</code>, all cards in the container get <code>focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED</code> regardless of shape, and controller/keyboard input passes through to surrounding Controls (e.g. buttons placed on top of a discard pile). Replaces the earlier shape-based <code>ContainerShape.cards_focusable()</code> which forced all stack-shaped containers — including solitaire foundations — to lose focus.</li>
+  <li><strong>No Focus Wraparound in CardHand</strong> — Pressing left on the first card or right on the last card no longer loops back to the opposite end. Empty neighbors let Godot's automatic neighbor detection hand focus off to action buttons outside the hand.</li>
+  <li><strong>Layout Resolution with Fallbacks</strong> — <code>CardGlobal.create_layout()</code> now accepts a second <code>fallback_id</code> argument and resolves through requested → fallback → <code>def_front_layout</code> → built-in default. New helpers <code>has_layout()</code>, <code>get_layout_path()</code>, and <code>resolve_layout_id()</code> expose the resolution logic. <code>Card</code> records the resolved ID on a new <code>current_layout_name</code> property and emits <code>layout_changed</code> with the resolved ID instead of the requested one, so callers can tell when a fallback kicked in.</li>
+  <li><strong>StringName Layout IDs</strong> — <code>Card.layout_name</code>, <code>front_layout_name</code>, and <code>back_layout_name</code> are now <code>StringName</code> instead of <code>String</code>. Matches the rest of the layout API and avoids per-frame string allocation when layouts switch.</li>
+  <li><strong>Rotation-Aware Container Bounds</strong> — <code>ContainerShape.compute_layout()</code> and <code>CardContainer._get_minimum_size()</code> both compute the bounding box using rotated card corners. Arc and other rotated shapes are now correctly centered inside their container instead of being offset by the rotated extent of the end cards.</li>
+  <li><strong>Container Idle Stopped on Cleanup</strong> — <code>CardContainer._exit_tree()</code> and the <code>NOTIFICATION_PREDELETE</code> handler now call <code>_stop_idle()</code>, and <code>CardHand</code>/<code>CardSlot</code> do the same in their own <code>_exit_tree</code>. Looping idle tweens no longer leak when a container is freed mid-animation.</li>
+  <li><strong>BobCardAnimation Cleanup</strong> — <code>BobCardAnimation</code> listens for <code>CardLayout.tree_exiting</code> and kills/erases the per-layout tween, fixing a leak when cards are freed while the bob loop is active.</li>
+  <li><strong>CardHand Focus Signal Tracking</strong> — <code>CardHand</code> now stores its <code>bind()</code>-ed focus callables in dictionaries so <code>_disconnect_card_signals()</code> can actually disconnect them. Previously the bound callables were rebuilt on disconnect and the original connections were left dangling.</li>
+  <li><strong>CardPile Auto-Registers Children</strong> — <code>CardPile._container_ready()</code> now picks up <code>Card</code> children placed under the pile in the editor and registers them, matching <code>CardSlot</code>'s existing behavior.</li>
+  <li><strong>CardSlot Drop Rejection Reasons</strong> — <code>CardSlot._handle_drop()</code> separately emits <code>card_rejected</code> with <code>"slot_locked"</code>, <code>"failed_conditions"</code>, or <code>"slot_full"</code> instead of a single generic rejection. <code>can_accept_card()</code> no longer special-cases full slots with <code>allow_swap</code>; swap handling lives entirely in <code>_handle_drop</code>.</li>
+  <li><strong>CardSlot Swap Preserves Source Index</strong> — <code>_swap_cards()</code> records the incoming card's index in its source container and re-registers the displaced card at the same index, so swaps from a hand keep the existing card order. The source container also receives matching <code>card_removed</code>/<code>card_added</code> signals.</li>
+  <li><strong>Layout Cache Hardening</strong> — <code>LayoutCache</code> normalizes layout IDs and tags (trimmed, deduped, sorted), validates IDs with <code>is_valid_identifier()</code>, sanitizes generated <code>LayoutID</code> constant names for non-identifier characters, errors on collisions, and writes the cache file with stable sorted ordering. New <code>_upsert_layout_metadata()</code> inserts <code>metadata/is_layout</code>, <code>metadata/layout_id</code>, and <code>metadata/tags</code> if they are missing instead of silently no-oping.</li>
+  <li><strong>Layout Panel Path Validation</strong> — The create dialog now rejects paths outside <code>res://</code> and paths that aren't <code>.tscn</code>. The preview thumbnail renders the layout in-place (positioned offscreen with mouse filter disabled) instead of detaching the <code>SubViewport</code>, fixing edit-mode crashes when SubViewports were reparented.</li>
+  <li><strong>Shape Edge-Case Guards</strong> — <code>ArcShape</code> clamps <code>arc_radius</code> away from zero, <code>GridShape</code> clamps <code>num_of_rows</code>/<code>num_of_cols</code> to at least 1, and <code>LineShape</code> clamps computed spacing to non-negative. Prevents divide-by-zero and overlap glitches when these are set to zero in the inspector.</li>
+  <li><strong>Safer Autoload Registration</strong> — <code>SimpleCards._enter_tree()</code> skips <code>add_autoload_singleton()</code> if <code>autoload/CardGlobal</code> is already registered, and <code>_exit_tree()</code> only removes it if this plugin registered it. Avoids clobbering an existing autoload of the same name.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>Card.layout_name</code>, <code>Card.front_layout_name</code>, and <code>Card.back_layout_name</code> are now <code>StringName</code> instead of <code>String</code>. Code reading these as <code>String</code> should still work via implicit conversion; code writing with <code>String</code> literals continues to work but prefer <code>&amp;"id"</code> for clarity.</li>
+  <li><code>CardGlobal.create_layout(layout_id)</code> → <code>CardGlobal.create_layout(layout_id, fallback_id = &amp;"")</code>. Adding the optional second argument is non-breaking, but the fallback chain now prefers <code>def_front_layout</code> over the hardcoded default — set <code>def_front_layout</code> explicitly if you relied on the old fallback.</li>
+</ul>
+
+<h2>Version 2.11</h2>
+<ul>
+  <li><strong><code>Card.MoveConfig</code></strong> — New inner class that bundles movement parameters (<code>duration</code>, <code>index</code>, <code>stagger</code>, <code>batch</code>, <code>position_callable</code>) into a reusable object. Pass to <code>move_to()</code>, <code>deal_to()</code>, <code>move_cards_to()</code>, and <code>move_all_to()</code>.</li>
+  <li><strong>Custom Movement via <code>position_callable</code></strong> — <code>MoveConfig.position_callable</code> allows overriding the default tween-based movement with custom logic (arcs, bezier curves, physics-based motion, etc.). Signature: <code>(card: Card, target_pos: Vector2, duration: float) -&gt; void</code>.</li>
+  <li><strong>Idle Container Animations</strong> — <code>CardContainer</code> now has an <code>idle_animation</code> export. Assign a looping <code>CardAnimationResource</code> to play an ambient animation on all cards while they sit in the container. Idle is started automatically when cards are added and stopped per-card when dragging begins.</li>
+  <li><strong>BobCardAnimation</strong> — New built-in <code>CardAnimationResource</code> that makes cards bob up and down with configurable <code>amplitude</code>, <code>frequency</code>, and <code>phase_variance</code> for a wave effect across the hand. Animates <code>CardLayout</code> offsets so it never conflicts with the layout system or dragging.</li>
+  <li><strong>Dynamic Card Sizing</strong> — <code>CardLayout</code> now exposes an <code>@export var card_size: Vector2i</code> property. Changing it at runtime updates the SubViewport, the parent Card's size, and triggers container re-layout automatically.</li>
+  <li><strong>CardLayout is <code>@tool</code></strong> — The base <code>CardLayout</code> class is now <code>@tool</code> so the <code>card_size</code> setter runs in the editor. Changing <code>card_size</code> in the inspector immediately updates the SubViewport and Card preview.</li>
+  <li><strong>CardHand Input Order Fix</strong> — <code>CardHand</code> now syncs its child node order to the internal <code>cards</code> array during layout/reordering. This keeps hover, mouse enter/exit, and focus behavior aligned with the visible card stacking order when cards overlap.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>Card.move_to(target, duration, index)</code> → <code>Card.move_to(target, config)</code> — positional parameters replaced by <code>Card.MoveConfig</code>. Use <code>Card.MoveConfig.new(duration, index)</code> for the same behavior.</li>
+  <li><code>deal_to(target, count, duration, stagger, batch)</code> → <code>deal_to(target, count, config)</code> — same for <code>move_cards_to()</code> and <code>move_all_to()</code>. Use <code>Card.MoveConfig.new(duration, -1, stagger, batch)</code>.</li>
+</ul>
+
+<h2>Version 2.10</h2>
+<ul>
+  <li><strong>Editor Layout Preview</strong> — <code>Card</code> is now <code>@tool</code>. Cards placed in the editor show their actual layout template (panels, borders, textures) at the correct size instead of a blank rectangle. Card size is read from the layout's SubViewport.</li>
+  <li><strong>Live Data Preview</strong> — Layout scripts marked <code>@tool</code> get full data-driven preview in the editor. Changing card_data, value, suit, or modifier updates the card visually in real time. <code>standard_layout.gd</code> ships with <code>@tool</code> as a reference.</li>
+  <li><strong>Layout Name Enum Dropdowns</strong> — <code>Card</code> and <code>CardResource</code> now use <code>_validate_property</code> to show <code>front_layout_name</code> and <code>back_layout_name</code> as enum dropdowns populated from <code>LayoutID.get_all()</code> instead of plain text fields.</li>
+  <li><strong>CardResource is <code>@tool</code></strong> — Required for the layout enum dropdown. Pure data container, no side effects. Subclasses need their own <code>@tool</code> annotation for the enum to appear (GDScript does not inherit <code>@tool</code>).</li>
+  <li><strong>Consistent Callback Naming</strong> — <code>CardContainer</code> virtual callbacks renamed: <code>_on_card_added</code> → <code>_handle_card_added</code>, <code>_on_card_removed</code> → <code>_handle_card_removed</code>, <code>_on_container_empty</code> → <code>_handle_container_empty</code>, <code>_on_container_full</code> → <code>_handle_container_full</code>. All user-facing extension points now use the <code>_handle_*</code> prefix; <code>_on_*</code> is reserved for internal signal handlers.</li>
+  <li><strong><code>_clamp_max_cards()</code> Virtual</strong> — New virtual method on <code>CardContainer</code> called by the <code>max_cards</code> setter. <code>CardSlot</code> overrides it to always return <code>1</code>, preventing accidental misconfiguration from code or inspector.</li>
+  <li><strong>CardSlot Swap Callbacks</strong> — <code>_swap_cards()</code> now fires <code>_handle_card_removed</code> / <code>_handle_card_added</code> callbacks and signals for both the outgoing and incoming card, matching the behavior of normal card transfers.</li>
+  <li><strong>Layout Panel Preview</strong> — Selecting a layout in the Card Layouts panel now shows a scene preview thumbnail in the details panel.</li>
+  <li>Fixed typos in <code>CardLayout</code> documentation (<code>Refrence</code> → <code>Reference</code>, <code>Emited</code> → <code>Emitted</code>, <code>Overwrite</code> → <code>Override</code>).</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>CardContainer</code>: Virtual callbacks renamed — <code>_on_card_added</code> → <code>_handle_card_added</code>, <code>_on_card_removed</code> → <code>_handle_card_removed</code>, <code>_on_container_empty</code> → <code>_handle_container_empty</code>, <code>_on_container_full</code> → <code>_handle_container_full</code>. Subclasses overriding the old names must rename.</li>
+</ul>
+
+<h2>Version 2.9</h2>
+<ul>
+  <li><strong>Animation Resource Safety</strong> — <code>FadeCardAnimation</code> and <code>ScaleCardAnimation</code> no longer store tween references as instance variables. This fixes a bug where shared <code>.tres</code> animation resources would overwrite each other's tweens when used by multiple cards simultaneously.</li>
+  <li><strong>Layout Switching Guard</strong> — <code>Card._setup_layout()</code> now has a <code>_layout_switching</code> guard to prevent overlapping layout transitions when <code>flip()</code> is called rapidly.</li>
+  <li><strong>Focus Await Safety</strong> — <code>_on_focus_entered</code> and <code>_on_focus_exited</code> now check <code>is_inside_tree()</code> after awaiting animations, preventing state updates on freed cards.</li>
+  <li><strong><code>get_cards()</code> Returns Duplicate</strong> — <code>CardContainer.get_cards()</code> now returns a copy of the internal array (matching <code>CardDeck.get_cards()</code> behavior) so callers can't accidentally mutate internal state.</li>
+  <li><strong>Typed <code>LayoutResult</code></strong> — <code>ContainerShape.compute_layout()</code> and <code>_compute_raw_cards()</code> now return a typed <code>ContainerShape.LayoutResult</code> inner class instead of an untyped Dictionary. Custom shapes must update their return type accordingly.</li>
+  <li><strong>Unified Validation</strong> — <code>CardSlot.check_conditions()</code> renamed to <code>_check_conditions()</code> to match the parent <code>CardContainer</code> pattern. All container subclasses now override the same method.</li>
+  <li><strong>Explicit Batch Mode</strong> — <code>deal_to()</code>, <code>move_cards_to()</code>, and <code>move_all_to()</code> now accept a <code>batch: bool = false</code> parameter to explicitly defer layout computation. Still auto-enabled when <code>duration = 0</code> for backward compatibility.</li>
+  <li><strong>Reorder Optimization</strong> — <code>CardHand._update_card_reordering()</code> skips the insertion index search when the cursor has moved less than 2px, reducing unnecessary computation during drag.</li>
+  <li><strong>Deprecated API Removed</strong> — Replaced <code>get_editor_interface()</code> with the <code>EditorInterface</code> singleton (Godot 4.5+).</li>
+  <li><strong>Scan Performance</strong> — Layout cache scan now skips <code>.tscn</code> files whose modified time matches the cache, avoiding unnecessary file reads on large projects.</li>
+  <li><strong>RegEx Caching</strong> — <code>LayoutCache</code> now compiles regex patterns once at init instead of per-file during scans.</li>
+  <li><strong>Debug Prints Cleaned</strong> — Runtime <code>print()</code> calls in <code>CardGlobal</code> replaced with <code>push_warning</code> or removed. Editor prints in <code>LayoutCache</code> gated behind a <code>DEBUG_LOG</code> constant.</li>
+  <li><strong>Return Type Annotations</strong> — Added <code>-&gt; void</code> to all async layout animation methods (<code>_flip_in</code>, <code>_flip_out</code>, <code>_focus_in</code>, <code>_focus_out</code>, <code>play_animation</code>).</li>
+  <li><strong>Signal Cleanup</strong> — <code>CardMat._exit_tree()</code> now properly disconnects mouse signals.</li>
+  <li><strong>Internal Renames</strong> — <code>CardGlobal._layouts</code> → <code>_layout_paths</code>, <code>_layouts_by_id</code> → <code>_layout_tags</code> for clarity.</li>
+  <li>Removed <code>tween_started</code> and <code>tween_completed</code> signals from <code>Card</code>.</li>
+  <li>Fixed typo in layout panel validation message.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>ContainerShape</code>: <code>compute_layout()</code> and <code>_compute_raw_cards()</code> now return <code>ContainerShape.LayoutResult</code> instead of <code>Dictionary</code>. Custom shapes must update their return type and use <code>LayoutResult.new(positions, rotations)</code>.</li>
+  <li><code>CardSlot</code>: <code>check_conditions()</code> renamed to <code>_check_conditions()</code>. Subclasses overriding <code>check_conditions()</code> must rename to <code>_check_conditions()</code>.</li>
+  <li><code>Card</code>: <code>tween_started</code> and <code>tween_completed</code> signals removed. Remove any connections to these signals.</li>
+  <li><code>Card</code>: <code>_check_for_hold()</code> return type changed from <code>bool</code> to <code>void</code>.</li>
+</ul>
+
+<h2>Version 2.8</h2>
+<ul>
+  <li>Integrated the multicard dragging from the solitaire example into the main hand script with extra functionality.</li>
+  <li>Added a lot of virtual methods for all containers, the <code>_handle_...</code> functions trigger at the same time with their respective signal to give more flexibility when making subclasses of containers.</li>
+  <li>CardGlobal now has a 'rng' variable to control random events (only pile shuffle for now)</li>
+</ul>
+
+<h2>Version 2.7</h2>
+<ul>
+  <li><strong>CardContainer Base Class</strong> — New <code>Panel</code>-based base class for <code>CardHand</code>, <code>CardPile</code>, and <code>CardSlot</code>. Shared logic (card array, layout computation, signals, queries, bulk operations, clear/free) lives here once instead of being duplicated across three files.</li>
+  <li><strong><code>Card.move_to()</code></strong> — New single-call API for moving cards between containers. Handles reparenting, registration, and animated tweening. Replaces the old <code>add_card()</code> / <code>draw_card()</code> / <code>remove_card()</code> pattern. Supports custom duration (<code>0</code> for instant) and insertion index.</li>
+  <li><strong>Bulk Operations</strong> — <code>deal_to()</code>, <code>move_cards_to()</code>, and <code>move_all_to()</code> on <code>CardContainer</code> for batch card transfers with optional stagger animation. Instant moves (<code>duration = 0</code>) use batch mode for efficient layout computation.</li>
+  <li><strong>ContainerShape</strong> — Renamed from <code>CardHandShape</code>. Shapes now only compute positions and rotations (pure data) — they no longer tween cards. All built-in shapes renamed: <code>LineShape</code>, <code>ArcShape</code>, <code>GridShape</code>, <code>StackShape</code>. The <code>shape</code> export now lives on <code>CardContainer</code>, so all container types can use shapes.</li>
+  <li><strong>CardResource Layouts</strong> — <code>custom_layout_name</code> replaced with <code>front_layout_name</code> and <code>back_layout_name</code>, allowing per-card override of both faces. !this have priority over default layouts!</li>
+  <li><strong>CardSlot</strong> — Now extends <code>CardContainer</code> with <code>max_cards = 1</code>. Simplified API — use <code>card.move_to(slot)</code> to place and <code>slot.get_card().move_to(target)</code> to transfer. Swap logic, abandon, and lock all preserved.</li>
+  <li><strong>CardPile</strong> — Now extends <code>CardContainer</code>. <code>draw_card()</code> / <code>draw_cards()</code> removed — use <code>pile.peek_top().move_to(target)</code> or <code>pile.deal_to(target, count)</code> instead. <code>peek_top()</code> remains for single-card access. <code>peek_top_cards()</code> replaced by <code>peek_cards(count, index)</code> which takes a 1-based directional index (positive = from top, negative = from bottom).</li>
+  <li><strong>CardHand</strong> — Now extends <code>CardContainer</code>. Reordering, focus chain, and z-index management preserved. All shared methods moved to base class.</li>
+  <li><strong>Signal Consolidation</strong> — <code>hand_empty</code>, <code>pile_emptied</code>, <code>slot_emptied</code> → <code>container_empty</code>. <code>hand_full</code> → <code>container_full</code>. <code>slot_filled</code> → <code>card_added</code>. <code>pile_changed</code> removed (use <code>card_added</code>/<code>card_removed</code> + <code>get_card_count()</code>).</li>
+  <li><strong><code>move_completed</code> Signal</strong> — New signal on <code>Card</code>, emitted when <code>move_to()</code> finishes (after tween or instant snap).</li>
+  <li>Fixed LayoutID/LayoutCache not properly saving on MacOS.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>CardHand</code>, <code>CardPile</code>, <code>CardSlot</code> now extend <code>CardContainer</code> (which extends <code>Panel</code>) instead of <code>Control</code>/<code>Panel</code> directly. !!This will break every scene that has Hands or Piles unless replaced or changed to Panel instead of Control in the .tscn code (open .tscn file with code editor)!!</li>
+  <li><code>add_card()</code>, <code>add_cards()</code>, <code>remove_card()</code>, <code>draw_card()</code>, <code>draw_cards()</code>, <code>draw_card_at()</code>, <code>add_card_at()</code> removed from all containers. Use <code>card.move_to(target)</code> and bulk methods instead.</li>
+  <li><code>clear_hand()</code>, <code>clear_pile()</code>, <code>clear_slot()</code> removed. Use <code>clear_and_free()</code> to free all cards, or <code>move_all_to()</code> to transfer them to another container.</li>
+  <li><code>arrange_cards()</code> → <code>arrange()</code>.</li>
+  <li><code>max_hand_size</code> → <code>max_cards</code>.</li>
+  <li><code>is_hand_full()</code> → <code>is_full()</code>.</li>
+  <li><code>held_card</code> on <code>CardSlot</code> → <code>get_card()</code>.</li>
+  <li><code>pop_card()</code>, <code>transfer_to_hand()</code> removed from <code>CardSlot</code> — use <code>move_to()</code> directly. <code>swap_with()</code> retained.</li>
+  <li><code>hand_empty</code>, <code>hand_full</code>, <code>hand_cleared</code>, <code>pile_emptied</code>, <code>pile_changed</code>, <code>slot_filled</code>, <code>slot_emptied</code> signals removed — use <code>container_empty</code>, <code>container_full</code>, <code>card_added</code>, <code>card_removed</code>.</li>
+  <li><code>CardHandShape</code> → <code>ContainerShape</code>. <code>LineHandShape</code> → <code>LineShape</code>, <code>ArcHandShape</code> → <code>ArcShape</code>, <code>GridHandShape</code> → <code>GridShape</code>, <code>StackHandShape</code> → <code>StackShape</code>.</li>
+  <li><code>apply_layout()</code> removed from <code>ContainerShape</code> — shapes only compute, containers handle animation.</li>
+  <li><code>CardResource</code>: <code>custom_layout_name</code> → <code>front_layout_name</code> + <code>back_layout_name</code>.</li>
+</ul>
+
+<h2>Version 2.6</h2>
+<ul>
+  <li><strong>CardPile</strong> — New <code>Control</code> node that acts as a container for cards. Supports draw, add, shuffle, peek, and arrangement operations. Can use any <code>CardHandShape</code> for visual layout or stack cards invisibly. This is now the building block for deck systems.</li>
+  <li><strong>CardDeck Simplified</strong> — <code>CardDeck</code> is now a pure data resource. It defines <em>what cards</em> a deck contains (<code>cards</code> array) and nothing else. All runtime pile state, signals, serialization, and the <code>Pile</code> enum have been removed. Use <code>CardPile</code> nodes for runtime state instead.</li>
+  <li><strong>CardDeckManager Simplified</strong> — The manager now only creates <code>Card</code> instances from a <code>CardDeck</code> and populates a <code>CardPile</code>. All draw/discard/shuffle/preview/save-load logic has been removed — interact with <code>CardPile</code> nodes directly. Override <code>_create_card()</code> to customize card instantiation.</li>
+  <li><strong>Reparenting Overhaul</strong> — <code>CardHand</code>, <code>CardSlot</code>, and <code>CardPile</code> now track cards via <code>child_exiting_tree</code>. When a card is reparented away (e.g., via <code>reparent()</code> or moving to another container), the source container automatically cleans up its internal state and emits the appropriate signals. Manual <code>_release_card()</code> is no longer needed.</li>
+  <li><strong>CardHand</strong> — Added <code>clear_and_free()</code>, <code>has_card()</code>, <code>_on_card_added()</code>, and <code>_on_card_removed()</code> virtual callbacks. <code>remove_card()</code> now returns the card instead of void and no longer takes a <code>new_parent</code> parameter. Removed <code>_release_card()</code>.</li>
+  <li><strong>CardSlot</strong> — <code>remove_card()</code> now takes a <code>card: Card</code> parameter instead of <code>new_parent: Node</code>. Added <code>pop_card()</code> for removing the held card without specifying which card. Swap logic simplified using the new <code>_take_card()</code> helper.</li>
+  <li><strong>CardHandShape</strong> — <code>compute_layout()</code> and <code>_compute_raw_cards()</code> no longer require a <code>hand: CardHand</code> parameter, allowing shapes to be reused by both <code>CardHand</code> and <code>CardPile</code>.</li>
+  <li><strong>StackHandShape</strong> — New built-in shape that stacks all cards at the same position. Useful for draw/discard pile visuals.</li>
+  <li><strong>Card</strong> — Added early-exit guard on <code>is_front_face</code> setter to avoid redundant flips.</li>
+  <li><strong>Check Exports</strong> - Exports like arrays or assigned nodes on the deck and manager might need to be remade/reassigned.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>CardDeck</code>: No longer contains runtime pile state. The <code>Pile</code> enum, all signals, <code>card_list</code> (now <code>cards</code>), <code>piles</code>, <code>reset_to_draw()</code>, <code>draw_from_pile()</code>, <code>add_to_pile()</code>, <code>move_card()</code>, <code>shuffle_pile()</code>, <code>save_state()</code>, <code>load_state()</code>, and all related methods have been removed. It is now a pure data resource.</li>
+  <li><code>CardDeckManager</code>: All draw/discard/add/remove/shuffle/preview/save-load methods have been removed. Use <code>CardPile</code> methods directly instead. <code>pile_nodes</code> and <code>front_face_in_pile</code> exports removed. <code>shuffle_on_ready</code> renamed to <code>shuffle_on_setup</code>. The manager now takes a <code>starting_pile: CardPile</code> export instead.</li>
+  <li><code>CardHand</code>: <code>remove_card()</code> signature changed from <code>(card, new_parent)</code> to <code>(card)</code> returning <code>Card</code>. <code>_release_card()</code> removed — use <code>_on_card_removed()</code> instead.</li>
+  <li><code>CardSlot</code>: <code>remove_card()</code> signature changed from <code>(new_parent)</code> to <code>(card)</code>. Use <code>pop_card()</code> for the old behavior of removing whatever card is held.</li>
+  <li><code>CardHandShape</code>: <code>compute_layout()</code> and <code>_compute_raw_cards()</code> no longer take a <code>hand: CardHand</code> parameter. Update custom shapes accordingly.</li>
+</ul>
+
+<h2>Version 2.5.2</h2>
+<ul>
+  <li><strong>CardHandShape Refactor</strong> - Split layout into <code>compute_layout()</code> and <code>apply_layout()</code> phases. Subclasses now only override <code>_compute_raw_cards()</code> — bounding box adjustment, tween application, and sizing are handled by the base class automatically.</li>
+  <li><strong>Card Placement Fix</strong> - All built-in shapes (Line, Arc, Grid) now correctly place cards inside the hand's bounding rect instead of centering around origin.</li>
+  <li><strong><code>_release_card()</code> Virtual Method</strong> - New overridable method for cleanup when a card leaves the hand by any path (remove, transfer, drag out). Subclasses should override this instead of <code>remove_card()</code> for cleanup logic.</li>
+  <li><strong>Drag Reordering</strong> - <code>_find_insertion_index()</code> now uses 2D slot-based distance instead of x-axis only, fixing reordering for arc and grid shapes.</li>
+  <li><strong>Minimum Size</strong> - Hand respects <code>custom_minimum_size</code> set in the editor; <code>_get_minimum_size()</code> returns <code>Vector2.ZERO</code> when empty.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li><code>CardHandShape</code>: <code>arrange_cards()</code> replaced by <code>compute_layout()</code> + <code>apply_layout()</code>. Custom shapes must now override <code>_compute_raw_cards()</code> instead of <code>arrange_cards()</code>.</li>
+  <li><code>CardHand</code>: <code>_release_card()</code> is now the recommended override point for card removal cleanup instead of <code>remove_card()</code>.</li>
+</ul>
+
+<h2>Version 2.5.1</h2>
+<ul>
+  <li><strong>Solitaire</strong>: new example scene, fully playable game of soliaire</li>
+  <li>Added some comments to the examples to explain some functions</li>
+  <li>Updated Balatro example a bit to reflect some changes made over time</li>
+  <li><strong>ScaleCardAnimation</strong>: now tweens the layout instead of the card to fix some animation order bug</li>
+  <li><strong>LineHandShape</strong>: minor improvements; now has align option (begin/center/end)</li>
+</ul>
+
+<h2>Version 2.5</h2>
+<ul>
+  <li><strong>Signal System Expansion</strong> - Added comprehensive signals across all classes for better event-driven programming
+<ul>
+  <li><strong>Card</strong>: Added 11 new signals including hover events, drag events, flip events, focus events, and tween events</li>
+  <li><strong>CardLayout</strong>: Added 10 new signals for animation lifecycle events (flip in/out, focus in/out)</li>
+  <li><strong>CardGlobal</strong>: Added 3 new signals for layout management events</li>
+  <li><strong>CardDeck</strong>: Added 8 new signals for pile management and card operations</li>
+  <li><strong>CardDeckManager</strong>: Added 10 new signals for deck operations and card instance lifecycle</li>
+  <li><strong>CardHand</strong>: Added 9 new signals for hand management and card positioning</li>
+  <li><strong>CardMat</strong>: Added 2 new signals for hover events</li>
+  <li><strong>CardSlot</strong>: Added 7 new signals for slot state changes and validation</li>
+  <li><strong>CardSlot/CardMat</strong>: process function is now disabled while not holding a card (for optimization purpuses)</li>
+</ul>
+</li>
+</ul>
+
+<h2>Version 2.4</h2>
+<ul>
+  <li><strong>Deck Refactoring</strong> - the CardDeck and CardDeckManager got a major changes; moved the main logic into the CardDeck, generalized the pile system for expandability and started on a save/load system.</li>
+  <li>Cleaned CardHand logic to remove the duplicated <code>_cards</code> array</li>
+  <li>New premade hand shape: <strong>GridHandShape</strong>.</li>
+</ul>
+<h3>Breaking Changes</h3>
+<ul>
+  <li>
+<p><code>CardDeck</code>/<code>CardDeckManager</code>: All methods using <code>is_discard: bool</code> now use <code>pile: CardDeck.Pile</code> enum</p>
+</li>
+  <li>
+<p><code>CardDeckManager</code>: Removed <code>add_card_to_pile_from_top_at()</code> - use <code>add_card_to_pile_at()</code> with negative numbers</p>
+</li>
+  <li>
+<p><code>CardHand</code>: <code>refresh_arrangement()</code> was removed, <code>arrange_cards()</code> is now a public method instead (does the same thing)</p>
+</li>
+</ul>
+
+<h2>Version 2.3.3</h2>
+<ul>
+  <li><strong>CardAnimationResource System</strong> - New reusable animation system for card layouts</li>
+  <li>Fixed cards not changing face when added to deck pile (Thanks to Davidy22)</li>
+  <li>Fixed cards drag bug when trying to move already dropped card (Thanks to iant72)</li>
+  <li>Optimized cards and hands processes to be disabled when not used.</li>
+</ul>
+
+<h2>Version 2.3.2</h2>
+<ul>
+  <li>Fixed bugs and typos</li>
+</ul>
+
+<h2>Version 2.3.1</h2>
+<ul>
+  <li><strong>CardMat</strong> - New simple panel that checks for cards dropped inside of the area</li>
+  <li>Added customizable condion fuction for card slots for better functionality</li>
+</ul>
+
+<h2>Version 2.3</h2>
+<ul>
+  <li><strong>CardSlot Improved</strong> - expended the slot to fit in better with the other containers</li>
+  <li>Fixed card always snapping back to slot when dragged out</li>
+  <li>Fixed error when dropping a card on its own slot while hovering</li>
+  <li>Fixed signal connection leak in CardSlot</li>
+  <li>Fixed Card Layouts panel being too small on first open</li>
+</ul>
+
+<h2>Version 2.2</h2>
+<ul>
+  <li><strong>Card Layouts Panel</strong> - New editor panel to view, create, edit, and delete layouts</li>
+  <li><strong>LayoutID Constants</strong> - Auto-generated constants for type-safe layout references with autocomplete</li>
+  <li><strong>Improved Layout Discovery</strong> - Layouts are now parsed from scene files without instantiation (faster startup)</li>
+  <li><strong>Layout Enable/Disable</strong> - Control which layouts are loaded at runtime via the panel</li>
+</ul>
+
+<h2>Version 2.1.5</h2>
+<ul>
+  <li>Refactored the deck functions to be compatible with both draw and discard piles</li>
+  <li>Added documentation</li>
+</ul>
+
+<h2>Version 2.1</h2>
+<ul>
+  <li><strong>CardSlot</strong> - Container for single cards with swap functionality</li>
+  <li><strong>CardHandShape</strong> - Moved shape logic to resources for easier customization</li>
+  <li>Reworked layout discovery using metadata for better flexibility</li>
+  <li>Deck manager functions for inserting cards at specific positions</li>
+  <li>Pile preview using CardHand</li>
+</ul>
+
+<h2>Version 2.0</h2>
+<ul>
+  <li>Complete rewrite with improved architecture</li>
+  <li>Separated data (resources) from visuals (layouts)</li>
+  <li>Improved drag and drop system</li>
+  <li>Added CardHand and CardDeckManager</li>
+</ul>

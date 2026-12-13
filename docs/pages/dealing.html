@@ -1,0 +1,120 @@
+<h1>Deal a hand and play a card</h1>
+<p>Build a draw pile, a five-card hand and a discard pile. Click a card to discard it and draw its replacement. All three containers are created in code, so you only need one empty scene.</p>
+<p><img src="assets/deal.png" alt="A face-down pile on the left and five face-up cards in a row"></p>
+
+<h2>Set up the scene</h2>
+<p>Open the <a href="examples.html">example project</a> or <a href="installation.html#use-the-standard-deck">install the standard deck</a> in your project. Create a <strong>User Interface</strong> scene with a plain <code>Control</code> root. Use a viewport at least 816 × 270 pixels for the positions in this example.</p>
+<p>Attach this script to the root, save the scene and press <strong>F6</strong>.</p>
+
+<pre data-check="Dealing"><code class="language-gdscript">extends Control
+
+var draw_pile := CardPile.new()
+var hand := CardHand.new()
+var discard := CardPile.new()
+var busy := true
+
+func _ready() -&gt; void:
+    draw_pile.position = Vector2(32, 64)
+    discard.position = Vector2(704, 64)
+    draw_pile.show_cards = true
+    discard.show_cards = true
+    hand.position = Vector2(168, 64)
+    hand.shape = LineShape.new(0, 480, 96)
+    hand.max_cards = 5
+    add_child(draw_pile)
+    add_child(discard)
+    add_child(hand)
+
+    var manager := CardDeckManager.new()
+    add_child(manager)
+    manager.card_created.connect(_connect_card)
+    manager.setup(preload("res://examples/cards/standard_deck/standard_deck.tres"), draw_pile)
+    await _deal(5)
+    busy = false
+
+func _connect_card(card: Card, _data: CardResource) -&gt; void:
+    card.card_clicked.connect(_discard)
+
+func _deal(count: int) -&gt; void:
+    var config := Card.MoveConfig.new(0.2)
+    config.face = Card.MoveFace.FRONT
+    var moved := await draw_pile.deal_to(hand, count, config, 0.07)
+    print("Dealt ", moved, " cards. Remaining ", draw_pile.get_card_count())
+
+func _discard(card: Card) -&gt; void:
+    if busy or not hand.has_card(card):
+        return
+    busy = true
+    if await card.move_to(discard):
+        await _deal(1)
+    busy = false
+</code></pre>
+
+<h2>Check the first deal</h2>
+<p>The Output panel should say <code>Dealt 5 cards. Remaining 47</code>. Your cards will vary because <code>CardDeckManager</code> shuffles on setup. Set <code>manager.shuffle_on_setup = false</code> before <code>setup()</code> for a repeatable order.</p>
+<ul>
+  <li><code>CardDeck</code> holds 52 definitions. The manager creates one live <code>Card</code> per entry and emits <code>card_created</code> for each one. Connect before setup so every card gets the click handler once.</li>
+  <li>A <code>CardPile</code> hides its contents by default. Setting <code>show_cards</code> makes the stack visible. The cards stay disabled until they leave the pile.</li>
+  <li><code>CardHand</code> inherits <code>max_cards</code> and <code>shape</code> from <code>CardContainer</code>. The hand accepts five cards. The line uses 480 pixels of width and at most 96 pixels between centers.</li>
+  <li>The manager starts the deck face down. Setting <code>config.face</code> to <code>FRONT</code> turns cards face up as they enter the hand.</li>
+</ul>
+
+<h2>Follow one click</h2>
+<p>Click the middle card without dragging. In this deal the two of clubs moves to the right, the remaining cards close the gap and the five of diamonds joins the hand.</p>
+<p><img src="assets/discard.png" alt="The two of clubs in the discard pile and the five of diamonds at the end of the hand"></p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Draw</th>
+<th>Hand</th>
+<th>Discard</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>After setup</td>
+<td>52</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>First deal</td>
+<td>47</td>
+<td>5</td>
+<td>0</td>
+</tr>
+<tr>
+<td>After one click and refill</td>
+<td>46</td>
+<td>5</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>await card.move_to(discard)</code> when the next action depends on <strong>arrival</strong>. A rejected or cancelled move returns <code>false</code>, so the hand gets no replacement. The <code>busy</code> flag prevents a second discard during the sequence.</p>
+<p><code>deal_to()</code> counts <strong>accepted transfers</strong>. The <code>0.07</code> staggers their starts by 70 milliseconds. Awaiting the deal waits through those starts, and the last animation can still be running. Use the card's <code>move_completed</code> signal to react to its arrival.</p>
+
+<h2>Fan out the cards</h2>
+<p>Replace the line assigning <code>hand.shape</code> with this one and run the scene again.</p>
+
+<pre><code class="language-gdscript">hand.shape = ArcShape.new(400, 60, 270, 92)
+</code></pre>
+
+<p><img src="assets/arc.png" alt="The same five cards after a discard, arranged in a fan"></p>
+<p>The arguments set the radius, available angle, orientation and spacing. A smaller radius bends the fan more sharply. Changing the shape leaves card order and the discard logic intact.</p>
+
+<h2>Recycle the discard pile</h2>
+<p>By default, an empty draw pile deals zero cards and the hand shrinks. To keep playing, add this block at the start of <code>_deal()</code>, before creating <code>config</code>. In this game, every refill after the opening deal requests exactly one card.</p>
+
+<pre><code class="language-gdscript">if draw_pile.is_empty() and not discard.is_empty():
+    var reset := Card.MoveConfig.new(0.0)
+    reset.face = Card.MoveFace.BACK
+    await discard.move_all_to(draw_pile, reset)
+    draw_pile.shuffle()
+</code></pre>
+
+<p>To test this quickly, set the opening deal to five and use a deck with just six entries. The first click empties the draw pile. The second returns both discards to the pile before drawing one.</p>
+<p>For a game that can run out of cards partway through a larger deal, see <code>deal()</code> in <a href="../../examples/balatro/balatro_example.gd">balatro_example.gd</a>. It deals the remaining cards first and then draws the shortfall from the recycled pile.</p>
+
+<p>Next, <a href="movement.html#animate-a-curved-path">animate the discard along a curved path</a> or learn how to move a whole selection together.</p>

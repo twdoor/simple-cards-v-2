@@ -1,0 +1,115 @@
+<h1>Multiplayer and snapshots</h1>
+<p>All card operations run locally. Your game decides which actions are legal,
+who sees each card and how to send updates. The optional <strong>experimental</strong>
+<code>CardTable</code> helper converts a set of containers to a dictionary and restores it
+on another table. You can use it in a scene with no multiplayer connection.</p>
+
+<h2>Capture a view</h2>
+<p>Give each container a name meaningful to your game. Use matching names on both
+sides. Their scene paths and container types can differ. For example, the host
+can store a player's hand in a <code>CardPile</code> while that player displays a <code>CardHand</code>.</p>
+
+<pre><code class="language-gdscript">func view_for(hand: CardContainer) -&gt; Dictionary:
+    var table := CardTable.new({
+        &amp;"draw": draw_pile,
+        &amp;"discard": discard_pile,
+        &amp;"hand": hand,
+    })
+    return table.get_snapshot(func(card: Card):
+        return card.get_parent() != draw_pile
+    )
+</code></pre>
+
+<p>Each key maps to an array of cards in container order, with the top card last.
+A visible entry contains the card's instance ID, definition key, stored data,
+front and back layout IDs and current face. The callback replaces each hidden
+card with <code>null</code>, preserving only its position. The example sends the draw pile
+as an array of anonymous backs. Other hands are omitted entirely.</p>
+<p><strong>Without a visibility callback, all known cards are included.</strong> A face-down
+card still contains its data. <code>set_local_face_override()</code> only changes how a card
+looks on the current machine. Build a separate view for each recipient before
+sending anything. Keep private fields out of visible card data by overriding
+<code>CardResource.to_snapshot_data()</code>.</p>
+
+<h2>Restore the table</h2>
+<p>Supply the receiver with the definitions it can display. For a standard deck,
+pass <code>deck.cards</code>. The receiver looks up definitions locally and makes a separate
+resource copy for each visible card. It never loads a path from the incoming state.</p>
+
+<pre><code class="language-gdscript">@export var deck: CardDeck
+@onready var table := CardTable.new({
+    &amp;"draw": %DrawPile,
+    &amp;"discard": %DiscardPile,
+    &amp;"hand": %PlayerHand,
+}, deck.cards)
+
+func show_table(snapshot: Dictionary) -&gt; void:
+    if not table.apply_snapshot(snapshot, 0.2):
+        push_warning("Table and snapshot do not match.")
+        return
+    # Update local input, counts and turn indicators here.
+</code></pre>
+
+<ul>
+  <li><code>Card.card_id</code> identifies one live card and stays with it between containers.
+The first read generates an ID unless you assigned one yourself.</li>
+  <li><code>CardResource.definition_id</code> identifies the template. Two copies of the same
+card share a definition key. Saved resources default to their resource path.
+Give runtime templates an explicit key on both sides.</li>
+  <li>The default serializer copies stored values, skipping object references,
+callables, signals, RIDs and collections containing them. Override
+<code>to_snapshot_data()</code> and <code>apply_snapshot_data(data)</code> together for custom formats.</li>
+  <li><code>table.hidden_back_layout</code> selects the local layout for anonymous backs.
+It defaults to the built-in back unless you changed the global default.
+Hidden entries carry no ID, so a reveal creates a newly identified card.</li>
+</ul>
+<p>A snapshot replaces the contents of every listed container. Cards missing from
+the snapshot are freed. Unlisted containers are untouched. A positive duration
+animates the arrangement. Use zero for an immediate restore. The return value
+reports whether restoration succeeded, independently of animation completion.</p>
+<p>Restoration checks the container set, capacity, visible IDs and available
+templates. It bypasses placement rules and does not emit gameplay transfer
+signals such as <code>card_added</code> and <code>card_removed</code>. Apply state only after your game
+has accepted it. The game handles ordering, rejection, retries, turns and scores.</p>
+
+<h2>Try Macau</h2>
+<p>Run <a href="../../examples/multiplayer/macau.tscn">macau.tscn</a> in two to six instances.
+Press <strong>Host</strong> in one instance, <strong>Join</strong> in the others, then <strong>Start</strong> on the
+host. The example connects to localhost on UDP port 24455 by default.</p>
+<p><img src="assets/macau-client-private-hand.png" alt="Macau client with five visible cards, the host’s count of six and 39 cards in the draw pile"></p>
+<p>This capture shows a client after a draw. The host has six cards. The client can inspect its own five, and the 39 draw entries are anonymous backs. To check a restored view while developing, run these assertions on the client after applying the snapshot.</p>
+
+<pre><code class="language-gdscript">func check_client_view(hand: CardHand, draw: CardPile) -&gt; void:
+    for card in hand.get_cards():
+        assert(card.is_front_face and card.card_data != null)
+    for card in draw.get_cards():
+        assert(not card.is_front_face and card.card_data == null)
+</code></pre>
+
+<p>Also inspect the outgoing snapshot on the host. A hidden entry should be <code>null</code> before transmission. Client-side checks alone cannot tell you what was sent.</p>
+<p>The <a href="../../examples/multiplayer/macau.gd">game script</a> shows how the pieces fit together.</p>
+<ol>
+  <li>A player clicks a card or draws. The client sends a card ID or draw request.</li>
+  <li>The host checks the sender, turn, hand membership and game rules. It applies
+accepted actions using ordinary local card methods.</li>
+  <li>The host sends each player a snapshot together with the turn, penalty and
+opponent counts. Each client restores its own hand, the discard and a masked
+draw pile. The host has the complete deck and all hands.</li>
+  <li><strong>Snapshot</strong> requests a fresh view. Disconnecting ends the current match and
+returns the host to the lobby. Players can rejoin for a new match.</li>
+</ol>
+<p>Two or three players use one deck. Four to six use two. Match suit or value to
+play. Aces skip a turn. Jacks and queens add two and three cards respectively
+to a draw penalty. Respond with another jack or queen, cancel with a king, or
+draw the penalty. The initial discard has no special effect. Empty your hand to win.</p>
+
+<h2>Migrating from 2.14</h2>
+<p>Remove the network manager node and any <code>CardGlobal</code> manager calls. Replace
+container network IDs with keys in the table dictionary. Replace ownership and
+visibility settings with your game's checks and snapshot callback. Move sends
+and requests to the game controller. A call such as <code>card.move_to(hand)</code> always
+changes the local table if accepted.</p>
+<p>Replace <code>network_id</code> on cards with <code>card_id</code>, and <code>network_resource_id</code> on
+definitions with <code>definition_id</code>. Rename custom serialization overrides to
+<code>to_snapshot_data()</code> and <code>apply_snapshot_data(data)</code>. The old command and
+snapshot formats have been removed.</p>

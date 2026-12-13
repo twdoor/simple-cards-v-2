@@ -1,0 +1,34 @@
+<h2>Quick example</h2>
+<p>After <a href="installation.html">installation</a>, attach this script to a <code>Control</code> node and press <strong>F6</strong>. Drag the card to move it or click to flip it.</p>
+
+<pre><code class="language-gdscript">extends Control
+
+func _ready() -&gt; void:
+    var card := Card.new()
+    add_child(card)
+    card.position = Vector2(200, 150)
+    card.card_clicked.connect(func(clicked: Card): clicked.flip())
+</code></pre>
+
+<p>This example uses the built-in faces. Follow <a href="first-card.html">Your first card</a> to give a card its own data, design a face and move it into a hand.</p>
+<p>Ready for a full deck? <a href="dealing.html">Deal a hand</a>, click a card to discard it and switch from a line to a fan.</p>
+<p><img src="assets/arc.png" alt="Five cards dealt into a hand between a draw pile and a discard pile"></p>
+
+<h2>How the pieces fit together</h2>
+<p>Simple Cards handles presentation and interaction. Your game decides which moves are legal, tracks turns and scoring, and supplies any networking.</p>
+<table>
+<thead><tr><th>Type</th><th>Responsibility</th></tr></thead>
+<tbody>
+<tr><td><code>CardResource</code></td><td>Defines card data and the front and back layout IDs.</td></tr>
+<tr><td><code>CardLayout</code></td><td>Displays a face using Controls. The <a href="layouts.html#apply-a-shader-stack">viewport example</a> adds a shader stack.</td></tr>
+<tr><td><code>Card</code></td><td>Handles input, dragging, flipping and <a href="movement.html">movement</a> for one live card.</td></tr>
+<tr><td><code>CardHand</code>, <code>CardPile</code>, <code>CardSlot</code></td><td>Accept and arrange cards in containers.</td></tr>
+<tr><td><code>ContainerShape</code></td><td>Positions and rotates cards in a line, arc, grid, stack or custom arrangement.</td></tr>
+<tr><td><code>CardDeck</code>, <code>CardDeckManager</code></td><td>Define the deck and create its cards in a pile.</td></tr>
+<tr><td><code>CardTable</code></td><td>Captures and restores named containers for <a href="multiplayer.html">multiplayer and snapshots</a>. This API is experimental.</td></tr>
+</tbody>
+</table>
+<p>Explore the <a href="examples.html">playable examples</a> or try <a href="https://twdoor.itch.io/gui">G.U.I</a>, a published game built with Simple Cards.</p>
+
+<h2>Updates and contributions</h2>
+<p>Check the <a href="changelog.html">changelog</a> for version history and breaking changes. To work on the addon, start with <a href="architecture.html">architecture</a>, run the <a href="validation.html">validation checks</a> and follow the <a href="releasing.html">release guide</a>. See <a href="writing-docs.html">Writing docs</a> to update the site.</p>
