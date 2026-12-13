@@ -148,4 +148,4 @@ func _ready() -> void:
 
 <h2>Export layouts</h2>
 <p>Keep the plugin enabled and use <strong>Export all resources</strong>. The export plugin includes the layout-cache JSON. For selected-resource exports, explicitly include every layout scene and card resource used at runtime.</p>
-<p>Commit <code>addons/simple_cards/editor/layout_cache.json</code>: it stores enabled/disabled choices as well as discovered layouts. Do not edit the generated <code>layout_ids.gd</code> by hand. See <a href="architecture.html">Architecture</a> for cache ownership and validation.</p>
+<p>Commit <code>addons/simple_cards/editor/layout_cache.json</code> to keep your team’s enabled layouts in sync. The dock remembers those choices by file path. After moving a scene, save it, click <strong>Refresh</strong> and check that it’s still enabled. The dock updates <code>layout_ids.gd</code> for you.</p>

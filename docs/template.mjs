@@ -1,9 +1,20 @@
+import { spawnSync } from 'node:child_process'
 import { icons as lucide } from '@iconify-json/lucide'
 import { icons as brands } from '@iconify-json/simple-icons'
 import { escapeUTF8 as escapeHtml } from 'entities'
 
-export const repo = 'https://github.com/twdoor/simple-cards-v-2'
+const repo = 'https://github.com/twdoor/simple-cards-v-2'
 export const brandIcon = 'assets/simple_cards_icon.svg'
+
+// Local previews can link to files that haven't landed on main yet.
+const upstream = spawnSync('git', ['rev-parse', '--abbrev-ref', '@{upstream}'], {
+  cwd: import.meta.dirname, encoding: 'utf8',
+}).stdout?.trim()
+const branch = upstream?.startsWith('origin/') ? upstream.slice(7).split('/').map(encodeURIComponent).join('/') : 'main'
+
+export function repoLink(action, path) {
+  return `${repo}/${action}/${branch}/${path}`
+}
 
 export function icon(name) {
   const { body } = lucide.icons[name] ?? brands.icons[name]
@@ -82,12 +93,18 @@ const home = `
   </div>
 </section>`
 
+function sourceLink(page) {
+  const [href, symbol, label] = page.script
+    ? [repoLink('blob', page.script), 'file-code', 'View source on GitHub']
+    : [repoLink('edit', 'docs/' + page.file), 'pencil', 'Edit this page on GitHub']
+  return `<a class="source" href="${href}">${icon(symbol)} ${label} ${icon('arrow-up-right')}</a>`
+}
+
 function article(page, pages) {
-  const { title, group, file, outline, html } = page
+  const { title, group, outline, html } = page
   const i = pages.indexOf(page)
   const prev = pages[i - 1]
   const next = pages[i + 1]
-  const source = page.script ?? 'docs/' + file
   const parent = group === 'API reference' ? '<a href="api.html">API reference</a>' : group
   return `
     <div class="reader">
@@ -95,7 +112,7 @@ function article(page, pages) {
         <div class="crumb"><a href="index.html">Docs</a>${icon('chevron-right')}${parent}</div>
         <h1>${escapeHtml(title)}${page.badge ? ` <span class="badge">${page.badge}</span>` : ''}</h1>
         <div class="prose">${html}</div>
-        <a class="source" href="${repo}/blob/main/${source}">${icon('file-code')} View source on GitHub ${icon('arrow-up-right')}</a>
+        ${sourceLink(page)}
         <nav class="pager" aria-label="Adjacent pages">
           <a href="${prev.id}.html">${icon('arrow-left')} ${prev.label}</a>
           ${next ? `<a href="${next.id}.html">${next.label} ${icon('arrow-right')}</a>` : ''}
@@ -129,7 +146,7 @@ export function layout(page, pages, types) {
   <div class="frame">
     ${sidebar(page, pages, types)}
     <main id="content" tabindex="-1">
-      ${overview ? home + `<section class="prose quick">${page.html}</section>` : article(page, pages)}
+      ${overview ? home + `<section class="prose quick">${page.html}</section>` + sourceLink(page) : article(page, pages)}
     </main>
   </div>
 </body>

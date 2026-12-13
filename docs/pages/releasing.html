@@ -1,62 +1,26 @@
-<h1>Building a release</h1>
-<p>Use the Godot 4.7.2 editor. Save all files before validation and packaging. Both read from disk. The root <code>LICENSE</code> is the canonical license text.</p>
+<h1>Release checklist</h1>
+<h2 id="verify-the-version">Update the version</h2>
+<ol>
+  <li>Set the same version in <a href="../../addons/simple_cards/plugin.cfg">plugin.cfg</a> and <a href="../../project.godot">project.godot</a>. The packager reads <code>plugin.cfg</code>.</li>
+  <li>Add the version and date to the top of <a href="../../docs/pages/changelog.html">changelog.html</a>. If an API changed, show how to update an existing game.</li>
+  <li><a href="validation.html#run-in-the-editor">Run the tests in Godot</a> and <a href="writing-docs.html#build-and-preview">build the docs</a>.</li>
+</ol>
 
-<h2>Verify the version</h2>
-<p>Set the version in <code>addons/simple_cards/plugin.cfg</code> and <code>project.godot</code>, and add
-the version and date to the <a href="changelog.html">changelog</a> in <code>docs/pages/changelog.html</code>. The packager takes its version from
-<code>plugin.cfg</code>. Check the examples and API docs against the final implementation. <a href="writing-docs.html#build-and-preview">Build the site</a> to verify the links and compile the examples.</p>
-
-<h2>Run checks</h2>
-<p>Open <code>tests/run_tests.gd</code> in the Script Editor and use <strong>File &gt; Run</strong>
-(Ctrl+Shift+X). Desktop runs include real rendered shader checks. For CLI use,
-see <a href="validation.html">Validation</a>.</p>
-<p><code>tests/ReleaseSmokeTest.tscn</code> exercises the actual example scenes. Run it with
-one of these user arguments after <code>--</code>:</p>
-<ul>
-  <li><code>--case=balatro</code>: mouse selection, shiny/Glass, hover reset, sorting,
-discard/refill, pile preview/Escape, keyboard/controller accept, and play/refill.</li>
-  <li><code>--case=solitaire</code>: draw/undo, a legal three-card mouse drag/drop/undo, stock
-recycle, and recycle undo.</li>
-  <li><code>--case=macau-host</code> and <code>--case=macau-client</code> in two processes: start/deal,
-private hands, play rejection, client play, disconnect, reconnect, snapshot refresh and draw.</li>
-</ul>
-<p>For example:</p>
-
+<h2 id="run-checks">Try the examples</h2>
+<p>Run the Solitaire check from the repository root. It moves a stack of cards and undoes the move.</p>
 <pre><code class="language-sh">godot --path . tests/ReleaseSmokeTest.tscn -- --case=solitaire
 </code></pre>
+<p>Replace <code>solitaire</code> with <code>balatro</code> to check drawing and discarding. For Macau, run <code>macau-host</code> in one terminal and <code>macau-client</code> in another. Add <code>--artifacts=/absolute/path</code> to save screenshots.</p>
+<p>Export a test game with the plugin enabled and <strong>Export all resources</strong> selected. Check that the card faces appear in the exported game.</p>
 
-<p>Add <code>--artifacts=/absolute/output/directory</code> to save screenshots. These tests
-simulate input; they do not verify a physical controller or platform-specific
-window behavior. Inspect the captured examples and the layout dock at narrow
-and wide sizes. Check both direct and viewport faces can be created.</p>
-<p>Export a test game with the plugin enabled and <strong>Export all resources</strong>. The
-export plugin adds the layout-cache JSON. For an automated exported check, use
-<code>ReleaseSmokeTest.tscn</code> as the main scene in a temporary project copy and run its
-executable with <code>-- --case=balatro --export-smoke</code> (and then <code>solitaire</code>). Do not
-change the distributed project's main scene for this check.</p>
-
-<h2>Build archives</h2>
-<p>Open <code>tools/build_release.gd</code> in Godot's Script Editor and use <strong>File &gt; Run</strong>.
-Alternatively, after importing the project:</p>
-
+<h2 id="build-archives">Build and test the ZIPs</h2>
+<p>Open <a href="../../tools/build_release.gd">tools/build_release.gd</a> in Godot’s Script Editor and choose <strong>File → Run</strong>. You can also build from the terminal after importing the project.</p>
 <pre><code class="language-sh">godot --headless --path . --script tools/build_release_headless.gd
 </code></pre>
-
-<p>The builder writes <code>.releases/&lt;version&gt;/</code>:</p>
+<p>Check the files in <code>.releases/&lt;version&gt;/</code> before publishing.</p>
 <ul>
-  <li><code>addon.zip</code>: <code>addons/simple_cards/</code>, ready to copy into another project.</li>
-  <li><code>project.zip</code>: the example project, addon, website sources, tests and release tools. The archive excludes <code>docs/node_modules</code> and <code>docs/dist</code>. Follow the README in the extracted project to build an offline copy of the site.</li>
-  <li><code>&lt;version-with-v&gt;.zip</code>, for example <code>2v14.zip</code>: the addon inside a matching
-top-level folder for Asset Library packaging.</li>
+  <li>Install <code>addon.zip</code> in a fresh project and enable the plugin.</li>
+  <li>Extract <code>project.zip</code>, import it in Godot and run the tests again.</li>
+  <li>Use the versioned ZIP (for example, <code>2v14.zip</code>) for the Asset Library.</li>
 </ul>
-<p>Every archive includes <code>addons/simple_cards/LICENSE</code>, copied from the root
-license. The project archive also includes the root license. The builder reopens
-all archives and compares every member with its source, including the license.
-It includes source/import metadata and UID sidecars, and excludes <code>.godot</code>,
-<code>.git</code>, prior releases, and unrelated files outside its source allowlist.</p>
-<p>Extract and test the actual archives: enable the addon in a fresh project,
-import the full example project without an existing <code>.godot</code> cache, and rerun
-validation from that extracted project. Packaging does not publish, tag, or
-upload anything. Keep exported binaries and diagnostic logs separate from the
-three source archives.</p>
-<p><code>SHA256SUMS</code> records the SHA-256 hashes of the three completed ZIPs.</p>
+<p><code>SHA256SUMS</code> contains the checksums for all three ZIPs.</p>

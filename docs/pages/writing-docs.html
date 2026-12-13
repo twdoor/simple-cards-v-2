@@ -1,39 +1,19 @@
-<h1>Writing documentation</h1>
-<p>The website holds the guides, API examples, contributor instructions and <a href="changelog.html">changelog</a>. The repository README introduces the project and explains how to open the site.</p>
+<h1>Edit the docs</h1>
+<p>For a quick fix, click <strong>Edit this page on GitHub</strong> at the bottom of the guide. You can make the change and open a pull request right in your browser.</p>
 
-<h2>Build and preview</h2>
-<p>Use Node.js 24 and Godot 4.7.2. The build looks for the executable in <code>GODOT</code>, then in Godot Hub’s 4.7.2 stable installation, then as <code>godot</code> on your PATH. Set <code>GODOT</code> to an absolute executable path if needed. Run these commands from the repository root.</p>
+<h2 id="edit-a-page">Which file should I edit?</h2>
+<ul>
+  <li>Each guide has an HTML file in <a href="../../docs/pages">docs/pages</a>. For example, <a href="dealing.html">Deal a hand</a> lives in <a href="../../docs/pages/dealing.html">dealing.html</a>.</li>
+  <li>For a method like <code>Card.move_to()</code>, edit the <code>##</code> comment above the function in <a href="../../addons/simple_cards/card/card.gd">card.gd</a>. The class page links to the script.</li>
+  <li>For a class description or example, find the class name in <a href="../../docs/pages/api.html">api.html</a>.</li>
+</ul>
+<p>Save screenshots from Godot in <a href="../../github/assets">github/assets</a>. For example, the opening hand in <a href="dealing.html">Deal a hand</a> uses <code>src="assets/deal.png"</code>.</p>
+<p>For a new guide, copy an existing page, change its title and add it to <code>navigation</code> in <a href="../../docs/build.mjs">build.mjs</a>.</p>
+
+<h2 id="build-and-preview">Preview locally</h2>
+<p>The site uses Node.js 24 to build the pages and Godot 4.7.2 to generate the API reference. Run these commands from the repository root.</p>
 <pre><code class="language-sh">npm ci --prefix docs
 npm run build --prefix docs
 </code></pre>
-<p>Open <code>docs/dist/index.html</code> in a browser. The site includes local search, fonts and images, so it works offline. Rerun the build after making changes. Leave generated files in <code>dist/</code> and dependencies in <code>node_modules/</code> out of version control.</p>
-
-<h2>Edit a page</h2>
-<p>Edit the HTML fragments in <a href="../../docs/pages">docs/pages</a>. Each guide starts with one <code>&lt;h1&gt;</code> title. The generated API index and the homepage have their own templates. Top-level <code>&lt;h2&gt;</code> headings populate the page outline. Link to a sibling page using its filename and preserve existing heading IDs when renaming a section.</p>
-<pre><code class="language-html">&lt;h1&gt;My guide&lt;/h1&gt;
-&lt;h2 id="draw"&gt;Draw one card&lt;/h2&gt;
-&lt;p&gt;Start with the &lt;a href="dealing.html"&gt;dealing example&lt;/a&gt;.&lt;/p&gt;
-&lt;pre&gt;&lt;code class="language-gdscript"&gt;await draw_pile.deal_to(hand, 1)
-&lt;/code&gt;&lt;/pre&gt;
-</code></pre>
-<p>Register a new page in <code>navigation</code> in <a href="../../docs/build.mjs">build.mjs</a>. Each entry specifies the filename without its extension, sidebar label and Lucide icon. To link to a repository file, use a relative path from <code>docs/pages/</code>, such as <code>../../examples/solitaire/solitaire.gd</code>. The build checks page registration, links, duplicate anchors, search targets and referenced images.</p>
-<p>The shared layout lives in <a href="../../docs/template.mjs">template.mjs</a>. Use <a href="../../docs/style.css">style.css</a> for styling and <a href="../../docs/site.js">site.js</a> for browser interactions.</p>
-
-<h2>Add a changelog entry</h2>
-<p>Edit <a href="../../docs/pages/changelog.html">the changelog source</a>. Insert the new version above the previous one using a level-two heading such as <code>&lt;h2&gt;Version 2.16&lt;/h2&gt;</code>. Use level-three headings for changes and breaking changes. Include migration steps for changed APIs. The version picker, outline and search index update on build.</p>
-
-<h2>Maintain the class reference</h2>
-<p><a href="../../docs/godot.mjs">The Godot build step</a> imports the addon and examples in a temporary project and exports GDScript documentation. The XML supplies parent classes, types, defaults, signatures, signals, enums and descriptions. Edit GDScript doc comments to update a member. This keeps the checkout’s layout cache and generated IDs untouched.</p>
-<ul>
-  <li>In <a href="../../docs/pages/api.html">the API source</a>, each section contains a category heading and one article per public class. Give the article a level-three class name, a short summary paragraph, example context and one GDScript code block.</li>
-  <li><a href="../../docs/reference.mjs">reference.mjs</a> lists public override hooks, short notes for undocumented members and links from relevant methods to guides.</li>
-  <li>The build compiles each class example in Godot. Add a unique <code>data-check</code> name to a guide’s <code>&lt;pre&gt;</code> element to compile that GDScript block too. A function-only snippet is checked as a method on a Node. Run the scene to check input, timing and appearance.</li>
-</ul>
-
-<h2>Refresh screenshots</h2>
-<p>Use the editor and running scenes for all screenshots. The <a href="releasing.html#run-checks">example smoke checks</a> save draw and discard, Solitaire and Macau screenshots with <code>--artifacts</code>. For the tutorial, run <a href="dealing.html">Deal a hand</a>, capture the opening deal, click the middle card and capture the replacement. Change the shape to an arc for the fan. Update the captions if the deal changes.</p>
-<p>Keep artwork AI-free. Save the selected PNGs in <a href="../../github/assets">github/assets</a> and use <code>src="assets/filename.png"</code> with descriptive alt text. The header, favicon and homepage use the <a href="../../github/assets/simple_cards_icon.svg">project icon</a> unchanged.</p>
-
-<h2>Publish with GitHub Pages</h2>
-<p>In the repository’s <a href="https://github.com/twdoor/simple-cards-v-2/settings/pages">Pages settings</a>, set <strong>Build and deployment → Source</strong> to <strong>GitHub Actions</strong>. The <a href="../../.github/workflows/docs.yml">documentation workflow</a> builds and checks pull requests that touch the docs, addon, project settings, assets, examples or workflow. On <code>main</code>, it deploys only <code>docs/dist/</code>.</p>
-<p>To publish without a new push, run <strong>Actions → Documentation → Run workflow</strong> on <code>main</code>. After the first successful deployment, add the published address to the repository README. The expected address is <code>https://twdoor.github.io/simple-cards-v-2/</code>.</p>
+<p>Open <code>docs/dist/index.html</code> in your browser. After an edit, run just the second command and refresh the page.</p>
+<p>If your terminal can’t find <code>godot</code>, set <code>GODOT</code> to the full path of the editor executable.</p>

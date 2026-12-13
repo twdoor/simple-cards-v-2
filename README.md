@@ -16,13 +16,17 @@ To explore the examples, open this repository’s `project.godot` and run a scen
 
 ## Documentation
 
-The documentation site includes tutorials, a searchable API reference, the changelog and contributor guides. Build it from the repository root with Node.js 24 and Godot 4.7.2. Set `GODOT` to the editor executable if it’s unavailable through Godot Hub or your PATH.
+You can edit a [guide](docs/pages/) or the [changelog](docs/pages/changelog.html) directly on GitHub.
+
+To preview the site locally, use Node.js 24 and Godot 4.7.2. Run these commands from the repository root.
 
 ```sh
 npm ci --prefix docs
 npm run build --prefix docs
 ```
 
-Open `docs/dist/index.html` in a browser. The site works offline. To contribute, edit the [site pages](docs/pages/) and follow **Contributing → Writing docs** on the site.
+If the `godot` command is unavailable, set `GODOT` to the full path of the editor executable before building.
+
+Open `docs/dist/index.html` in a browser. The site works offline.
 
 [MIT license](LICENSE)

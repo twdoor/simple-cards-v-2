@@ -5,7 +5,7 @@ import GithubSlugger from 'github-slugger'
 import { parseHTML } from 'linkedom'
 import { createHighlighter } from 'shiki'
 import { classPages, renderClass, renderIndex } from './reference.mjs'
-import { brandIcon, icon, layout, repo } from './template.mjs'
+import { brandIcon, icon, layout, repoLink } from './template.mjs'
 
 process.chdir(import.meta.dirname)
 const read = path => readFileSync(path, 'utf8')
@@ -33,10 +33,10 @@ const navigation = {
     ['changelog', 'Changelog', 'git-branch'],
   ],
   'Contributing': [
-    ['architecture', 'Architecture', 'blocks'],
-    ['validation', 'Validation', 'circle-check'],
-    ['releasing', 'Releasing', 'package'],
-    ['writing-docs', 'Writing docs', 'book-open'],
+    ['architecture', 'Find the code', 'blocks'],
+    ['validation', 'Run tests', 'circle-check'],
+    ['writing-docs', 'Edit the docs', 'book-open'],
+    ['releasing', 'Release checklist', 'package'],
   ],
 }
 
@@ -106,7 +106,7 @@ function format(content, page) {
   for (const link of content.querySelectorAll('a[href^="../../"]')) {
     const path = link.getAttribute('href').slice(6)
     const kind = statSync(join('..', path)).isDirectory() ? 'tree' : 'blob'
-    link.setAttribute('href', `${repo}/${kind}/main/${path}`)
+    link.setAttribute('href', repoLink(kind, path))
   }
   for (const image of content.querySelectorAll('img')) {
     asset(image.getAttribute('src'))

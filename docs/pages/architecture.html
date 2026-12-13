@@ -1,62 +1,21 @@
-<h1>Architecture and ownership</h1>
-<p>The addon lives entirely in <code>addons/simple_cards</code>. Examples depend on the addon;
-the addon must never depend on examples. <code>tests/validation_runner.gd</code> verifies a separate
-addon-only installation to protect that boundary.</p>
+<h1>Find the code</h1>
+<p>Open the repository’s <code>project.godot</code> in Godot 4.7.2. Pick an <a href="examples.html">example scene</a> and press <strong>F6</strong> to try it.</p>
 
-<h2>Layout data</h2>
-<p>The root metadata in each layout scene owns its <code>layout_id</code> and <code>tags</code>.
-Use the Card Layouts dock to edit it, or edit the root metadata in the scene.
-Child-node metadata does not register a layout. Refresh rescans saved scenes;
-unsaved editor changes must be saved first.</p>
-<p><code>LayoutCache</code> discovers scenes and builds <code>editor/layout_cache.json</code>. This file
-also owns the user's enabled/disabled choices, which cannot be reconstructed
-from scene metadata. Keep it in version control. Refresh preserves these choices
-for existing paths; moving a scene is currently treated as a new path.</p>
-<p><code>layout_ids.gd</code> is generated autocomplete data for enabled layouts. Never edit it
-by hand. The cache and generated constants are updated together only when layout
-metadata passes validation. Fix errors shown in the dock, then Refresh.</p>
-<p><code>CardGlobal</code> reads the cache at runtime and builds lookup dictionaries. These
-are derived state. It skips malformed entries and falls back to the built-in
-faces. Runtime lookup does not scan the project or rewrite source files.
-The export plugin includes the JSON; selected-resource exports still need all
-referenced layout scenes and card resources explicitly included.</p>
-<p><code>LayoutValidation</code> owns identifier, generated-constant collision, cache-entry,
-missing-scene, and template-root checks. The editor and runtime share these
-rules. Templates are checked by instantiating them outside the tree; valid roots
-extend <code>CardLayout</code>. Custom constructors must take no required arguments.</p>
+<h2>Where to make a change</h2>
+<p>People can install just <a href="../../addons/simple_cards">addons/simple_cards</a>. Keep game rules and assets in <a href="../../examples">examples</a> so the addon works on its own.</p>
+<table>
+<thead><tr><th>What you’re changing</th><th>Start here</th></tr></thead>
+<tbody>
+<tr><td>Clicking, dragging or flipping a card</td><td><a href="../../addons/simple_cards/card/card.gd">card.gd</a></td></tr>
+<tr><td>How a card travels between piles</td><td><a href="../../addons/simple_cards/card/internal/card_motion.gd">card_motion.gd</a></td></tr>
+<tr><td>Which cards a container accepts and how it deals them</td><td><a href="../../addons/simple_cards/containers/card_container.gd">card_container.gd</a></td></tr>
+<tr><td>Spacing and rotation in a fan</td><td><a href="../../addons/simple_cards/shape/premade_shapes/arc_shape.gd">arc_shape.gd</a></td></tr>
+<tr><td>The Card Layouts dock</td><td><a href="../../addons/simple_cards/editor/layout_panel.gd">layout_panel.gd</a></td></tr>
+<tr><td>Saving and restoring a table</td><td><a href="../../addons/simple_cards/card_table.gd">card_table.gd</a></td></tr>
+</tbody>
+</table>
 
-<h2>Runtime boundaries</h2>
-<ul>
-  <li><code>CardResource</code>: game-defined card data and face IDs.</li>
-  <li><code>CardLayout</code>: presentation and face animation. The <a href="../../examples/cards/viewport_layout">viewport layout example</a>
-extends it with composition and shader effects.</li>
-  <li><code>Card</code>: interaction and the public move/flip API.</li>
-  <li><code>CardMotion</code>: tracks a transfer separately from its position tween so a
-layout change can replace the tween without losing the waiting caller.
-It also owns custom movement tweens and deferred positioning. Bulk transfer timing lives on
-<code>CardContainer</code> operations.</li>
-  <li><code>CardContainer</code>: membership, acceptance, transfer notifications, arrangement.
-<code>CardHand</code>, <code>CardPile</code>, and <code>CardSlot</code> supply specialized behavior.</li>
-  <li><code>ContainerFocusNavigation</code>: directional and sequential focus links, including
-shape-specific neighbors. Containers create it on first use with
-<code>ContainerFocusNavigation.new()</code> and expose navigation override methods.</li>
-  <li><code>ContainerShape</code>: computes positions and rotations without moving nodes.</li>
-  <li><code>CardDeck</code>: deck definition; <code>CardDeckManager</code>: creates cards into a pile.</li>
-  <li><code>CardGlobal</code>: runtime autoload for shared layout lookup and held-card state.</li>
-  <li><code>editor/</code>: dock, discovery, and preview helpers. Runtime nodes allocate editor
-previews only when needed in the editor.</li>
-  <li><code>CardTable</code>: optional snapshot helper scoped to explicitly named containers.
-It restores live cards by instance ID using definitions supplied by the game.
-It has no scene registration, automatic routing or transport. The
-<a href="../../examples/multiplayer/macau.gd">Macau example</a> owns its connections, RPCs,
-visibility decisions and rule checks.</li>
-</ul>
-
-<h2>Editor initialization</h2>
-<p>Editor previews load layouts through <code>LayoutCache</code>. Tool-script editor branches
-do not access the runtime autoload.</p>
-<p>The plugin registers the autoload before loading its editor panel. On first
-registration, <code>editor/card_global_bootstrap.tscn</code> establishes the global name
-before Godot compiles the card scripts that reference it. The plugin then replaces
-that empty Control with <code>card_global.gd</code>, which is the path saved in the project
-configuration. Disabling the plugin removes its autoload.</p>
+<h2>Tracing a Solitaire move</h2>
+<p>Suppose you can drop a red nine on a red ten. Start in <a href="../../examples/solitaire/solitaire_hand.gd">solitaire_hand.gd</a>. Its <code>_is_valid_follow()</code> checks the rank and alternating colors.</p>
+<p>If the game rejects the move but the cards disappear, follow <code>move_run_to()</code> into <code>CardContainer.move_group_to()</code>. A rejected move should leave both columns untouched.</p>
+<p>Once you’ve made a fix, try the same move again and <a href="validation.html">run the tests</a>.</p>

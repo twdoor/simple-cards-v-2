@@ -1,14 +1,8 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { XMLParser } from 'fast-xml-parser'
-
-function executable() {
-  if (process.env.GODOT) return process.env.GODOT
-  const versions = spawnSync('godothub', ['versions', '--no-color'], { encoding: 'utf8' })
-  return versions.stdout?.match(/^\s*4\.7\.2-stable\t(.+)$/m)?.[1].trim() || 'godot'
-}
 
 // Compile the snippets in a regular scene so the CardGlobal autoload is available.
 // The scripts are loaded, never attached to nodes or played.
@@ -42,7 +36,7 @@ script = ExtResource("1")
 
 // Import in isolation. Godot can update editor caches and regenerate LayoutID on import.
 export function extractClasses(snippets) {
-  const godot = executable()
+  const godot = process.env.GODOT || 'godot'
   const temp = mkdtempSync(join(tmpdir(), 'simple-cards-docs-'))
   const project = join(temp, 'project')
   const output = join(temp, 'xml')
@@ -69,6 +63,11 @@ export function extractClasses(snippets) {
       const type = parser.parse(readFileSync(join(output, file), 'utf8')).class
       return [type.name, type]
     }))
+  } catch (error) {
+    if (error.code === 'ENOENT' && error.path === godot) {
+      throw Error(`Could not find "${godot}". Add godot to PATH or set GODOT to the full path of the editor executable.`)
+    }
+    throw error
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
