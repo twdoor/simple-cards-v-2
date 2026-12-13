@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="SimpleCards"
-config/version="2.14"
+config/version="2.15"
 run/main_scene="uid://brvun6l03k0hu"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://github/assets/simple_card_v2.png"
