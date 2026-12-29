@@ -24,6 +24,14 @@ func _run() -> void:
 		push_error("Installed addon failed to restore a table without examples.")
 		get_tree().quit(1)
 		return
+	var mesh_3d := CardMesh3D.new()
+	add_child(mesh_3d)
+	await CardGlobal.get_atlas_baker().batch_baked
+	if not mesh_3d.is_baked() or mesh_3d.get_child_count(true) != 0:
+		push_error("Installed addon failed to bake CardMesh3D without examples.")
+		get_tree().quit(1)
+		return
+	mesh_3d.queue_free()
 	pile.queue_free()
 	await get_tree().process_frame
 	print("Installation fixture passed.")

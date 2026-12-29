@@ -1,0 +1,25 @@
+[gd_scene format=3 uid="uid://u4piuf48unn5"]
+
+[ext_resource type="Script" uid="uid://6len2auf1ghr" path="res://addons/simple_cards/card_3d/card_mesh_3d.gd" id="1"]
+[ext_resource type="Resource" uid="uid://dbnr3j00c2mbo" path="res://examples/cards/standard_deck/spade/ace_spade.tres" id="2"]
+
+[sub_resource type="BoxShape3D" id="Card"]
+size = Vector3(0.63, 0.03, 0.882)
+
+[node name="PhysicsCard" type="RigidBody3D" unique_id=1811392356]
+continuous_cd = true
+
+[node name="Card" type="MeshInstance3D" parent="." unique_id=1055979947]
+script = ExtResource("1")
+card_data = ExtResource("2")
+front_layout_name = &"standard_layout"
+back_layout_name = &"standard_back_layout"
+orientation = 1
+thickness = 0.02
+corner_radius = 0.055
+corner_segments = 5
+texture_filter = 1
+edge_color = Color(0.14117648, 0.14117648, 0.14117648, 1)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=967930013]
+shape = SubResource("Card")

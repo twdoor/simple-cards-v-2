@@ -51,6 +51,11 @@ func _run() -> void:
 	expect(card.current_layout_name == LayoutID.DEFAULT, "Flip did not restore front face")
 	card.queue_free()
 	await get_tree().process_frame
+	var front_tags := CardGlobal.get_layout_tags(&"standard_layout")
+	expect(front_tags == ["front"], "CardGlobal.get_layout_tags failed for StringName layout ID")
+	front_tags.append("mutated")
+	expect(CardGlobal.get_layout_tags(&"standard_layout") == ["front"],
+		"CardGlobal.get_layout_tags leaked mutable internal array")
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty():
@@ -74,6 +79,13 @@ func _validation() -> void:
 	node.free()
 	expect(LayoutValidation.instantiate_layout(invalid) == null, "Non-layout template accepted")
 	var cache := LayoutCache.new()
+	var scene_path := LayoutCache.DEFAULT_LAYOUT_PATH
+	cache.layouts[scene_path].last_modified = 123
+	var serialized := cache._sorted_layouts()
+	cache.layouts[scene_path].last_modified = 456
+	expect(serialized == cache._sorted_layouts() and not serialized[scene_path].has("last_modified"),
+		"Local scene timestamps changed the shared layout cache")
+	expect(cache.layouts[scene_path].last_modified == 456, "Saving removed the in-memory scan timestamp")
 	var child_only := '[gd_scene format=3]\n[node name="Root" type="Node"]\n[node name="Child" type="Node" parent="."]\nmetadata/is_layout = true\nmetadata/layout_id = "child"\nmetadata/tags = []\n'
 	var path := "res://tests/generated_metadata.tscn"
 	var file := FileAccess.open(path, FileAccess.WRITE)

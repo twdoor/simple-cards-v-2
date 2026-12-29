@@ -25,6 +25,7 @@ const navigation = {
     ['dealing', 'Deal a hand', 'layers'],
     ['movement', 'Moving cards', 'move-right'],
     ['layouts', 'Card layouts', 'panels-top-left'],
+    ['cards-3d', '3D cards', 'box'],
     ['multiplayer', 'Multiplayer', 'users'],
     ['examples', 'Examples', 'gamepad-2'],
   ],
@@ -59,7 +60,8 @@ rmSync('dist', { recursive: true, force: true })
 mkdirSync('dist/assets', { recursive: true })
 for (const file of ['style.css', 'site.js', 'lucide-license.txt']) copy(file)
 function asset(path) {
-  if (!/^assets\/[\w.-]+\.(png|svg|gif|webp)$/.test(path)) throw Error('Invalid image path ' + path)
+  if (!/^assets\/(?:media\/)?[\w.-]+\.(png|svg|gif|webp)$/.test(path)) throw Error('Invalid image path ' + path)
+  if (path.startsWith('assets/media/')) mkdirSync('dist/assets/media', { recursive: true })
   copy('../github/' + path, path)
   return path
 }
@@ -67,7 +69,8 @@ asset(brandIcon)
 
 // The same pixel icons used by the addon in the Godot editor.
 const classIcons = {
-  Card: 'card', CardResource: 'card_resource', CardLayout: 'card_layout',
+  Card: 'card', CardMesh3D: 'card_mesh_3d', CardAtlasBaker: 'card_mesh_3d',
+  CardResource: 'card_resource', CardLayout: 'card_layout',
   CardContainer: 'card_container', CardHand: 'card_hand', CardPile: 'card_pile',
   CardSlot: 'card_slot', CardMat: 'card_mat', CardDeck: 'card_deck', CardDeckManager: 'card_deck',
   CardTable: 'card_container', CardGlobal: 'card', LayoutID: 'card_layout',

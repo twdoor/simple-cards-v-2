@@ -136,7 +136,7 @@ func _find_insertion_index(cursor_pos: Vector2) -> int:
 	if _card_positions.is_empty():
 		return _drag_start_index
 
-	var local_cursor = cursor_pos - global_position
+	var local_cursor := get_global_transform().affine_inverse() * cursor_pos
 
 	var best_index := _drag_start_index
 	var best_dist := INF

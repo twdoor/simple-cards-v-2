@@ -64,6 +64,7 @@ func shuffle() -> void:
 		cards[j] = tmp
 	arrange()
 	pile_shuffled.emit()
+	_handle_shuffled_pile()
 
 
 ## Returns the top card without removing it. Returns [code]null[/code] if empty.

@@ -5,7 +5,8 @@ extends RefCounted
 const ADDON := "addons/simple_cards"
 const PROJECT_DIRECTORIES := ["addons", "examples", "github", "docs", "tests", "tools", ".github"]
 const PROJECT_FILES := [
-	"project.godot", "README.md", "LICENSE", ".godotrc", ".gitignore", ".gitattributes", ".editorconfig",
+	"project.godot", "README.md", "LICENSE", ".gitignore", ".gitattributes", ".editorconfig",
+	".godothub/.godotrc", ".godothub/.gdignore", ".godothub/.gitignore",
 	"docs/.gdignore", "github/.gdignore",
 ]
 
@@ -19,6 +20,9 @@ func build() -> String:
 	var pattern := RegEx.create_from_string("^[0-9]+(\\.[0-9]+)+$")
 	if not pattern.search(version):
 		push_error("Set a numeric release version in plugin.cfg before packaging.")
+		return ""
+	if version != ProjectSettings.get_setting("application/config/version", ""):
+		push_error("Set the same version in plugin.cfg and project.godot before packaging.")
 		return ""
 	var destination := "res://.releases/" + version
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(destination))
@@ -68,7 +72,7 @@ func build() -> String:
 
 func _collect(directory: String, result: Array[String]) -> void:
 	for file in DirAccess.get_files_at("res://" + directory):
-		if file.begins_with(".") or file.ends_with("~"):
+		if file.begins_with(".") or file.ends_with("~") or file.get_extension().to_lower() in ["bak", "log", "tmp"]:
 			continue
 		result.append(directory.path_join(file))
 	for child in DirAccess.get_directories_at("res://" + directory):

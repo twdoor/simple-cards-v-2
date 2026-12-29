@@ -140,6 +140,17 @@ func _targeted_refresh() -> void:
 func _run() -> void:
 	await _standard_hover_reset()
 	await _targeted_refresh()
+	var large := _layout([_effect("First"), _effect("Second")])
+	large.card_size = Vector2i(4088, 2040)
+	large.set_capture_size_limit(128)
+	add_child(large)
+	expect(large.get_node("SubViewport").size.x <= 128, "The initial source viewport should respect the atlas limit.")
+	await _settle()
+	for target in _viewports(large):
+		expect(target.size == Vector2i(128, 64), "Limit padded shader passes while preserving aspect ratio.")
+	expect(large.size == Vector2(4088, 2040), "Limiting the render target should preserve the layout size.")
+	large.queue_free()
+
 	var capture := SubViewport.new()
 	capture.size = Vector2i(96, 96)
 	capture.transparent_bg = true

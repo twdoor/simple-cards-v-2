@@ -1,6 +1,17 @@
 <h1>Examples</h1>
 <p>Clone the <a href="https://github.com/twdoor/simple-cards-v-2">repository</a> and open <code>project.godot</code> in Godot 4.7.2 or newer. After import, open one of the scenes below and press <strong>F6</strong>. Each game builds on the same <a href="../../examples/cards/standard_deck">52-card deck</a>.</p>
 
+<h2 id="3d-table">3D table</h2>
+<p>Run <a href="../../examples/card_3d/Card3DExample.tscn">Card3DExample.tscn</a>. To build a scene with just one card, follow <a href="cards-3d.html">Flip a card in 3D</a>.</p>
+<ol>
+  <li>Hover over a standing card to lift it. Left-click to flip it and right-click to cycle through the normal, gold and steel finishes.</li>
+  <li>Click <strong>Drop card</strong> a few times to stack physics cards on the table. <strong>Reset</strong> clears the drops and restores the standing cards.</li>
+  <li>Choose <strong>52 cards</strong>, then <strong>200 cards</strong>. Compare the number of cards with the number of cached faces. Hover over the statistics for atlas pages, the last bake time and video memory use.</li>
+  <li>Switch <strong>Filter</strong> between linear and nearest to compare the edges of the suit symbols. Choose <strong>Showcase</strong> to return to the table.</li>
+</ol>
+<p><img src="assets/media/3d-deck.webp" alt="The 52-card view with four rows of rotating cards showing fronts and backs"></p>
+<p>See <a href="../../examples/card_3d/hand_card.gd">hand_card.gd</a> for picking and flipping, <a href="../../examples/card_3d/PhysicsCard.tscn">PhysicsCard.tscn</a> for the rigid body and <a href="../../examples/card_3d/card_3d_example.gd">card_3d_example.gd</a> for the rotating grid.</p>
+
 <h2>Draw and discard</h2>
 <p>Run <a href="../../examples/balatro/BalatroExample.tscn">BalatroExample.tscn</a>. For a smaller version you can build from scratch, follow <a href="dealing.html">Deal a hand</a>.</p>
 <ol>

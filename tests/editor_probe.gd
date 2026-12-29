@@ -21,15 +21,14 @@ func _run() -> void:
 		push_error("Editor slot enabled runtime drop detection.")
 		get_tree().quit(1)
 		return
-	# Reproduce processing being re-enabled by a tool-script reload.
-	slot.set_process(true)
-	for i in 3:
-		await get_tree().process_frame
-	if slot.is_processing():
-		push_error("Editor slot did not stop runtime processing after reactivation.")
+	if slot.has_method("_process"):
+		push_error("Editor slot should not define _process now that drop tracking lives in CardGlobal.")
 		get_tree().quit(1)
 		return
 	slot.free()
+	if not await _check_card_preview():
+		get_tree().quit(1)
+		return
 	if not await _check_panel_layout():
 		get_tree().quit(1)
 		return
@@ -89,3 +88,28 @@ func _check_panel_layout() -> bool:
 	capture.queue_free()
 	print("Layout dock narrow/wide checks passed.")
 	return true
+
+
+func _check_card_preview() -> bool:
+	var card := CardMesh3D.new(load("res://examples/cards/standard_deck/spade/ace_spade.tres"))
+	add_child(card)
+	await get_tree().process_frame
+	# Scene tab switches re-enter the tree without repeating _ready().
+	remove_child(card)
+	add_child(card)
+	await get_tree().process_frame
+	card.edge_color = Color.RED
+	card.edge_color = Color.BLUE
+	# Startup can suppress editor draws even while process frames advance.
+	for i in 6:
+		await get_tree().process_frame
+		if DisplayServer.get_name() != "headless":
+			RenderingServer.force_draw(false)
+	var ok := card.mesh != null and card.get_child_count(true) == 0
+	if ok and DisplayServer.get_name() != "headless":
+		var material := card.material_override as ShaderMaterial
+		ok = material != null and material.get_shader_parameter("edge_color") == Color.BLUE
+	if not ok:
+		push_error("3D card preview did not apply the latest edit after re-entering the tree.")
+	card.free()
+	return ok

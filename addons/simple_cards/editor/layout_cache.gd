@@ -47,10 +47,14 @@ func save_cache() -> void:
 	if not problems.is_empty():
 		push_warning("LayoutCache: Fix layout metadata before saving:\n" + "\n".join(problems))
 		return
-	var file = FileAccess.open(CACHE_PATH, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(_sorted_layouts(), "\t"))
-	
+	var content := JSON.stringify(_sorted_layouts(), "\t")
+	if not FileAccess.file_exists(CACHE_PATH) or FileAccess.get_file_as_string(CACHE_PATH) != content:
+		var file := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
+		if not file:
+			push_error("LayoutCache: Cannot write " + CACHE_PATH)
+			return
+		file.store_string(content)
+
 	_generate_layout_ids_file()
 
 #endregion
@@ -511,7 +515,10 @@ func _get_sorted_paths() -> Array[String]:
 func _sorted_layouts() -> Dictionary:
 	var result := {}
 	for path in _get_sorted_paths():
-		result[path] = layouts[path]
+		# Timestamps speed up repeated scans in this editor session, but vary per checkout.
+		var entry: Dictionary = layouts[path].duplicate()
+		entry.erase("last_modified")
+		result[path] = entry
 	return result
 
 

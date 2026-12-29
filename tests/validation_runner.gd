@@ -4,6 +4,9 @@ extends Node
 
 signal finished(passed: bool)
 
+const SMOKE_SCENE := "res://tests/ReleaseSmokeTest.tscn"
+const CARD_3D_MARKER := "RELEASE_SMOKE_PASSED card-3d"
+
 var source: String
 var workspace: String
 var processes: Array[Dictionary] = []
@@ -37,21 +40,30 @@ func _run() -> void:
 		["LayoutRegressionTest", "Layout regression tests passed."],
 		["ShaderStackTest", "Shader stack tests passed."],
 		["MultiplayerRegressionTest", "Multiplayer regression tests passed."],
+		["Card3DRegressionTest", "Card 3D regression tests passed."],
 	]:
 		if not await _run_command(project, suite[0],
 			["res://tests/%s.tscn" % suite[0], "--quit-after", "1200"], suite[1]):
 			_finish(false)
 			return
+	# Export before installing the temporary editor probe.
+	if "--export-smoke" in OS.get_cmdline_user_args() and not await _export_smoke(project):
+		_finish(false)
+		return
 	if not await _macau_roundtrip(project) or not await _editor_check(project):
 		_finish(false)
 		return
 	if include_rendered:
+		if not await _run_command(project, "Rendered 3D table",
+			[SMOKE_SCENE, "--", "--case=card-3d"], CARD_3D_MARKER, false):
+			_finish(false)
+			return
 		if not await _run_command(project, "Rendered shader stack",
 			["res://tests/ShaderStackTest.tscn", "--quit-after", "1200", "--", "--rendered"],
 			"Shader stack tests passed.", false):
 			_finish(false)
 			return
-	for scene in ["balatro/BalatroExample", "solitaire/SolitaireExample", "multiplayer/macau"]:
+	for scene in ["balatro/BalatroExample", "solitaire/SolitaireExample", "multiplayer/macau", "card_3d/Card3DExample"]:
 		if not await _run_command(project, scene, ["res://examples/%s.tscn" % scene, "--quit-after", "120"]):
 			_finish(false)
 			return
@@ -78,14 +90,19 @@ func _run() -> void:
 	_finish(installed)
 
 
-func _spawn(project: String, label: String, arguments: Array, marker := "", headless := true) -> Dictionary:
+func _spawn(project: String, label: String, arguments: Array, marker := "", headless := true,
+		executable := "") -> Dictionary:
 	sequence += 1
 	var log := workspace.path_join("logs/%02d-%s.log" % [sequence, label.validate_filename()])
-	var args := PackedStringArray(["--audio-driver", "Dummy", "--path", project, "--log-file", log])
+	var args := PackedStringArray(["--audio-driver", "Dummy", "--log-file", log])
+	# Release templates load their adjacent PCK and reject editor path overrides.
+	if executable.is_empty():
+		executable = OS.get_executable_path()
+		args.append_array(PackedStringArray(["--path", project]))
 	if headless:
 		args.append("--headless")
 	args.append_array(PackedStringArray(arguments))
-	var process := {"pid": OS.create_process(OS.get_executable_path(), args), "log": log,
+	var process := {"pid": OS.create_process(executable, args), "log": log,
 		"label": label, "marker": marker}
 	processes.append(process)
 	return process
@@ -122,6 +139,45 @@ func _wait(process: Dictionary, timeout := 90.0) -> bool:
 	return passed
 
 
+func _export_smoke(project: String) -> bool:
+	if OS.get_name() != "Linux" or Engine.get_architecture_name() != "x86_64":
+		push_error("The automated release export requires Linux x86_64.")
+		return false
+	var output := workspace.path_join("export")
+	DirAccess.make_dir_recursive_absolute(output)
+	var binary := output.path_join("simple-cards.x86_64")
+	# Change the entry point only in the temporary copy. Rely on the plugin
+	# to pack the layout cache, just as a user's all-resources export would.
+	var path := project.path_join("project.godot")
+	var original := FileAccess.get_file_as_string(path)
+	var config := ConfigFile.new()
+	if config.load(path) != OK:
+		return false
+	config.set_value("application", "run/main_scene", SMOKE_SCENE)
+	if config.save(path) != OK:
+		return false
+	_write_file(project.path_join("export_presets.cfg"), """[preset.0]
+name="Linux"
+platform="Linux"
+runnable=true
+export_filter="all_resources"
+include_filter=""
+exclude_filter=""
+
+[preset.0.options]
+binary_format/architecture="x86_64"
+""")
+	var exported := await _run_command(project, "Linux release export", ["--export-release", "Linux", binary])
+	_write_file(path, original)
+	if not exported or not FileAccess.file_exists(binary):
+		return false
+	var args := ["--", "--case=card-3d", "--export-smoke"]
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--artifacts="):
+			args.append(arg)
+	return await _wait(_spawn(output, "Exported 3D table", args, CARD_3D_MARKER, false, binary))
+
+
 func _macau_roundtrip(project: String) -> bool:
 	var udp := PacketPeerUDP.new()
 	if udp.bind(0, "127.0.0.1") != OK:
@@ -129,15 +185,14 @@ func _macau_roundtrip(project: String) -> bool:
 		return false
 	var port := "--port=%d" % udp.get_local_port()
 	udp.close()
-	var scene := "res://tests/ReleaseSmokeTest.tscn"
-	var server := _spawn(project, "Macau host", [scene, "--", "--case=macau-host", port], "RELEASE_SMOKE_PASSED macau-host")
+	var server := _spawn(project, "Macau host", [SMOKE_SCENE, "--", "--case=macau-host", port], "RELEASE_SMOKE_PASSED macau-host")
 	var deadline := Time.get_ticks_msec() + 10000
 	while not FileAccess.file_exists(server.log) or not FileAccess.get_file_as_string(server.log).contains("MACAU_HOST_READY"):
 		if server.pid < 0 or not OS.is_process_running(server.pid) or Time.get_ticks_msec() >= deadline:
 			push_error("Macau host did not become ready; see " + server.log)
 			return false
 		await get_tree().create_timer(0.05).timeout
-	if not await _run_command(project, "Macau client", [scene, "--", "--case=macau-client", port], "RELEASE_SMOKE_PASSED macau-client"):
+	if not await _run_command(project, "Macau client", [SMOKE_SCENE, "--", "--case=macau-client", port], "RELEASE_SMOKE_PASSED macau-client"):
 		return false
 	return await _wait(server, 10.0)
 

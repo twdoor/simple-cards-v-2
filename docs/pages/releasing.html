@@ -2,7 +2,7 @@
 <h2 id="verify-the-version">Update the version</h2>
 <ol>
   <li>Set the same version in <a href="../../addons/simple_cards/plugin.cfg">plugin.cfg</a> and <a href="../../project.godot">project.godot</a>. The packager reads <code>plugin.cfg</code>.</li>
-  <li>Add the version and date to the top of <a href="../../docs/pages/changelog.html">changelog.html</a>. If an API changed, show how to update an existing game.</li>
+  <li>Replace <strong>Unreleased</strong> in <a href="../../docs/pages/changelog.html">changelog.html</a> with the release date when publishing. If an API changed, show how to update an existing game.</li>
   <li><a href="validation.html#run-in-the-editor">Run the tests in Godot</a> and <a href="writing-docs.html#build-and-preview">build the docs</a>.</li>
 </ol>
 
@@ -11,7 +11,16 @@
 <pre><code class="language-sh">godot --path . tests/ReleaseSmokeTest.tscn -- --case=solitaire
 </code></pre>
 <p>Replace <code>solitaire</code> with <code>balatro</code> to check drawing and discarding. For Macau, run <code>macau-host</code> in one terminal and <code>macau-client</code> in another. Add <code>--artifacts=/absolute/path</code> to save screenshots.</p>
-<p>Export a test game with the plugin enabled and <strong>Export all resources</strong> selected. Check that the card faces appear in the exported game.</p>
+<h2 id="verify-3d-export">Verify 3D cards in a release build</h2>
+<p>Run the 3D check from a desktop terminal. Keep the game window visible and leave the mouse still while the test moves the pointer.</p>
+<pre><code class="language-sh">godot --path . tests/ReleaseSmokeTest.tscn -- --case=card-3d
+</code></pre>
+<p>Look for <code>RELEASE_SMOKE_PASSED card-3d</code>. The test picks and flips the queen, samples the rendered front, back and gold finish, switches texture filtering, drops a physics card and resets the table. It also checks for 52 distinct faces and verifies that the rotating 200-card grid reuses the same atlas pages.</p>
+<p>On Linux x86_64, install the export templates matching your Godot editor and run the full suite after importing the project.</p>
+<pre><code class="language-sh">godot --headless --path . --script tests/run_tests_headless.gd -- --rendered --export-smoke
+</code></pre>
+<p>The runner exports a temporary copy with <strong>Export all resources</strong> and launches the release executable. Both game windows need a display even though the runner itself is headless. Look for <code>PASS Exported 3D table</code>, <code>PASS Rendered 3D table</code> and <code>PASS: all validation checks</code>. Append <code>--artifacts=/absolute/path</code> to keep screenshots from the exported game.</p>
+<p>For other desktop targets, set <a href="../../tests/ReleaseSmokeTest.tscn">ReleaseSmokeTest.tscn</a> as the main scene in a project copy. Keep the plugin enabled, select <strong>Export all resources</strong> and export a release build. Launch the executable with <code>-- --case=card-3d --export-smoke</code> and check for the same success message. If the faces are missing, check the <a href="layouts.html#export-layouts">exported layouts and cache</a>.</p>
 
 <h2 id="build-archives">Build and test the ZIPs</h2>
 <p>Open <a href="../../tools/build_release.gd">tools/build_release.gd</a> in Godot’s Script Editor and choose <strong>File → Run</strong>. You can also build from the terminal after importing the project.</p>
@@ -21,6 +30,6 @@
 <ul>
   <li>Install <code>addon.zip</code> in a fresh project and enable the plugin.</li>
   <li>Extract <code>project.zip</code>, import it in Godot and run the tests again.</li>
-  <li>Use the versioned ZIP (for example, <code>2v15.zip</code>) for the Asset Library.</li>
+  <li>Use the versioned ZIP (for example, <code>2v16.zip</code>) for the Asset Library.</li>
 </ul>
 <p><code>SHA256SUMS</code> contains the checksums for all three ZIPs.</p>

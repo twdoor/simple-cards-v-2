@@ -11,10 +11,10 @@ config_version=5
 [application]
 
 config/name="SimpleCards"
-config/version="2.15"
+config/version="2.16"
 run/main_scene="uid://brvun6l03k0hu"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://github/assets/simple_card_v2.png"
+config/icon="res://github/assets/simple_cards_icon.svg"
 
 [autoload]
 
@@ -44,6 +44,10 @@ ui_accept={
 , Object(InputEventJoypadButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"button_index":0,"pressure":0.0,"pressed":false,"script":null)
 ])
 }
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
 
 [rendering]
 

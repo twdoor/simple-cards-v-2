@@ -73,6 +73,56 @@ func _update_display() -&gt; void:
 </section>
 
 <section>
+<h2>3D cards</h2>
+
+<article>
+<h3>CardMesh3D</h3>
+<p>A lightweight 3D card mesh that renders existing <code>CardLayout</code> faces through a shared offscreen atlas baker. Attach it under any 3D parent (<code>Node3D</code>, <code>RigidBody3D</code>, <code>Area3D</code>, <code>CharacterBody3D</code>) without locking the card to a specific physics or input node.</p>
+<p>Start with <a href="cards-3d.html">Flip a card in 3D</a>. For a physics card, call <code>await spawn_physics_card(self, resource)</code> from a Node3D with a table at Y = 0. Keep the body frozen until the front layout determines its height.</p>
+
+<pre><code class="language-gdscript">func spawn_physics_card(parent: Node3D, resource: CardResource) -&gt; RigidBody3D:
+    var body := RigidBody3D.new()
+    body.freeze = true
+    body.position.y = 1.0
+    body.continuous_cd = true
+    var card_mesh := CardMesh3D.new(resource)
+    card_mesh.orientation = CardMesh3D.CardOrientation.HORIZONTAL
+    body.add_child(card_mesh)
+    parent.add_child(body)
+    if not card_mesh.is_baked():
+        await card_mesh.faces_baked
+
+    var size_3d := card_mesh.get_card_size_3d()
+    var shape := BoxShape3D.new()
+    shape.size = Vector3(size_3d.x, maxf(card_mesh.thickness, 0.02), size_3d.y)
+    var collider := CollisionShape3D.new()
+    collider.shape = shape
+    body.add_child(collider)
+
+    body.freeze = false
+    return body
+</code></pre>
+</article>
+
+<article>
+<h3>CardAtlasBaker</h3>
+<p>Shared offscreen baker for <code>CardMesh3D</code>. Groups matching requests into temporary grids, stores identical faces once and frees the viewports after capture.</p>
+<p>Pre-bake a deck during loading. Set <code>max_cached_faces</code> high enough for all unique fronts, backs and variants you want to keep warm. The baker also prepares the default back. See <a href="cards-3d.html#load-a-whole-deck">Load a whole deck</a> for the standard deck’s face count.</p>
+
+<pre><code class="language-gdscript">func prewarm_3d_deck(deck: CardDeck) -&gt; bool:
+    var baker := CardGlobal.get_atlas_baker()
+    baker.max_texture_size = 2048
+    baker.max_cached_faces = 128
+    return await baker.bake_deck(deck)
+</code></pre>
+<p><code>bake_faces()</code> and <code>bake_deck()</code> return <code>true</code> when ready. Calling <code>clear_cache()</code> or removing the baker from the tree cancels pending work and returns <code>false</code> to waiting callers. Cancelled batches skip <code>batch_baked</code>. Live meshes still waiting for faces retry automatically after a cache clear.</p>
+<p>Set <code>max_texture_size</code> before the first bake to <a href="cards-3d.html#choose-a-texture-size">limit each page and capture</a> to 64–4096 pixels per side. Large batches emit <code>batch_baked</code> once after all captures. Changing this setting leaves cached faces intact.</p>
+<p>The default budget is 128 faces across all atlas pages. Deferred cleanup evicts the least recently used faces first, reuses their slots and releases empty pages. Cards, retained materials and <code>AtlasEntry</code> references protect their faces, so the count can exceed the budget. Set the budget to <code>0</code> to disable automatic cleanup.</p>
+<p>After freeing a table, call <code>baker.trim_cache()</code> to release all unused faces, including pre-baked ones. Pass a target such as <code>baker.trim_cache(53)</code> to keep recent faces. If you sample atlas textures directly, hold the corresponding <code>AtlasEntry</code> while using its UVs.</p>
+</article>
+</section>
+
+<section>
 <h2>Containers and drops</h2>
 
 <article>

@@ -1,7 +1,7 @@
 ## A single-card container that detects when a held card is dropped on it.
 ##
 ## Supports locking, swap-on-drop, abandon-on-empty-space, and custom placement rules.
-## Override [method check_conditions] to add game-specific validation.
+## Override [method _check_conditions] to add game-specific validation.
 @tool @icon("uid://campsjrxwba25")
 class_name CardSlot extends CardContainer
 
@@ -22,7 +22,7 @@ signal slot_hovered()
 signal slot_unhovered()
 ## Emitted when cards are swapped.
 signal slot_swapped(old_card: Card, new_card: Card)
-## Emitted when a card is rejected.
+## Emitted when a drop is rejected. Calling [method can_accept_card] does not emit this signal.
 signal card_rejected(card: Card, reason: String)
 ## Emitted when a card is abandoned (dropped on empty space with abandon enabled).
 signal card_abandoned(card: Card)
@@ -35,8 +35,11 @@ signal card_abandoned(card: Card)
 ## When true, prevents cards from being dragged out of or placed into this slot.
 @export var slot_locked: bool = false:
 	set(value):
+		if slot_locked == value:
+			return
 		slot_locked = value
 		slot_lock_changed.emit(slot_locked)
+		_handle_slot_lock_changed(slot_locked)
 
 ## When false, dropping a card on an occupied slot is rejected instead of swapping.
 @export var allow_swap: bool = true
@@ -50,9 +53,6 @@ signal card_abandoned(card: Card)
 #endregion
 
 
-var _card_over: bool = false
-var _card_currently_over: Card = null
-var _drag_source: Node
 var _card_originated_from_this_slot: bool = false
 
 
@@ -87,12 +87,17 @@ func _container_ready() -> void:
 	if !cards.is_empty():
 		arrange(0)
 
-	set_process(false)
+
+func _enter_tree() -> void:
+	super._enter_tree()
+	if Engine.is_editor_hint(): return
+	CardGlobal._register_drop_target(self)
 
 
 func _exit_tree() -> void:
 	super._exit_tree()
 	if Engine.is_editor_hint(): return
+	CardGlobal._unregister_drop_target(self)
 	if CardGlobal.holding_card.is_connected(_on_card_held):
 		CardGlobal.holding_card.disconnect(_on_card_held)
 	if CardGlobal.dropped_card.is_connected(_on_card_dropped):
@@ -178,29 +183,13 @@ func swap_with(other_slot: CardSlot) -> bool:
 
 #region Acceptance Override
 
+## Returns whether the slot can accept this card without swapping. Use the return value
+## for placement previews. Only rejected drops trigger [signal card_rejected].
 func can_accept_card(card: Card) -> bool:
 	if cards.has(card): return false
-	var reason: String = ""
-
-
-	if slot_locked:
-		reason = "slot_locked"
-		card_rejected.emit(card, reason)
-		_handle_card_rejected(card, reason)
-		return false
-
-	if !_check_conditions(card):
-		reason = "failed_conditions"
-		card_rejected.emit(card, reason)
-		_handle_card_rejected(card, reason)
-		return false
-
-	if is_full():
-		reason = "slot_full"
-		card_rejected.emit(card, reason)
-		_handle_card_rejected(card, reason)
-		return false
-
+	if slot_locked: return false
+	if !_check_conditions(card): return false
+	if is_full(): return false
 	return true
 
 
@@ -215,9 +204,7 @@ func _check_conditions(card: Card) -> bool:
 
 ## Centers the card in the slot.
 func get_card_target_position(card: Card) -> Vector2:
-	var slot_center = get_global_rect().get_center()
-	var target_global = slot_center - card.pivot_offset
-	return target_global - global_position
+	return size / 2.0 - card.pivot_offset
 
 
 func get_card_target_rotation(_card: Card) -> float:
@@ -234,59 +221,43 @@ func _settle_card(card: Card, duration: float) -> void:
 
 #region Drop Detection
 
-func _process(_delta: float) -> void:
-	# Script reloads can re-enable processing without running _ready() again.
-	if Engine.is_editor_hint():
-		set_process(false)
-		return
-	if not is_instance_valid(CardGlobal):
-		set_process(false)
-		return
-	var cursor_pos = CardGlobal.get_cursor_position()
-	var is_over = get_global_rect().has_point(cursor_pos)
+func _on_drag_entered(card: Card) -> void:
+	card_entered.emit(card)
+	_handle_card_entered(card)
 
-	if is_over and not _card_over:
-		_card_over = true
-		_card_currently_over = CardGlobal.current_held_item
-		card_entered.emit(_card_currently_over)
-		_handle_card_entered(_card_currently_over)
 
-	elif not is_over and _card_over:
-		_card_over = false
-		if _card_currently_over:
-			card_exited.emit(_card_currently_over)
-			_handle_card_exited(_card_currently_over)
-		_card_currently_over = null
+func _on_drag_exited(card: Card) -> void:
+	card_exited.emit(card)
+	_handle_card_exited(card)
+
+
+func _on_drag_dropped(card: Card, source: Node) -> void:
+	if card.get_parent() != source:
+		return
+	if source == self:
+		_card_originated_from_this_slot = false
+	_handle_drop(card)
 
 
 func _on_card_held(card: Card) -> void:
 	if slot_locked and cards.has(card):
+		_card_originated_from_this_slot = false
 		_force_return_card.call_deferred(card)
 		return
 
 	_card_originated_from_this_slot = cards.has(card)
-	_drag_source = card.get_parent()
-	_card_over = false
-	set_process(true)
 
 
 func _on_card_dropped() -> void:
-	if _card_over and _card_currently_over:
-		if _card_currently_over.get_parent() == _drag_source:
-			_handle_drop(_card_currently_over)
-	elif _card_originated_from_this_slot and !cards.is_empty():
-		var card = cards[0]
+	if _card_originated_from_this_slot and not cards.is_empty():
+		var card := cards[0]
 		if card.get_parent() == self:
-			if abandon_on_empty_space:
+			if abandon_on_empty_space and CardGlobal._last_drop_target == null:
 				_abandon_card(card)
 			else:
 				_settle_card(card, card_move_duration)
 
-	_card_over = false
-	_card_currently_over = null
-	_drag_source = null
 	_card_originated_from_this_slot = false
-	set_process(false)
 
 #endregion
 
@@ -411,7 +382,7 @@ func _force_return_card(card: Card) -> void:
 		card.holding = false
 		_settle_card(card, card_move_duration)
 		if CardGlobal.current_held_item == card:
-			CardGlobal.current_held_item = null
+			CardGlobal._cancel_drag()
 
 
 ## Removes the card from the slot and reparents it to [member abandon_reparent_target].
@@ -473,7 +444,7 @@ func _handle_slot_lock_changed(is_locked: bool) -> void: pass
 ## Called after the mouse entered the slot. Override for custom behavior.
 func _handle_slot_hovered() -> void: pass
 
-## Called after the mouse exited the mat. Override for custom behavior.
+## Called after the mouse exited the slot. Override for custom behavior.
 func _handle_slot_unhovered() -> void: pass
 
 ## Called after the card is swapped. Override for custom behavior.

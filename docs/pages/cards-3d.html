@@ -1,0 +1,92 @@
+<h1>Flip a card in 3D</h1>
+<p>Build a scene with one upright card, press <strong>Space</strong> to turn it over, then give it a face from your own deck. The same <code>CardResource</code> and <code>CardLayout</code> work in a 2D hand and on a <code>CardMesh3D</code>.</p>
+<p><img src="assets/media/3d-hand.webp" alt="Five upright cards from the standard deck on the green table in the 3D example"></p>
+<p>To try the five-card scene above, open <a href="../../examples/card_3d/Card3DExample.tscn">Card3DExample.tscn</a> in the full project and press <strong>F6</strong>. Left-click a card to flip it or right-click to change its finish. See <a href="examples.html#3d-table">3D table</a> for the other controls.</p>
+
+<h2>Start with one card</h2>
+<p>You only need the <a href="installation.html">addon</a> for this step. Create a <strong>3D Scene</strong> with a <code>Node3D</code> root. Attach this script to the root, leave <strong>Face</strong> empty in the Inspector, save the scene and press <strong>F6</strong>.</p>
+
+<pre data-check="Flip3D"><code class="language-gdscript">extends Node3D
+
+@export var face: CardResource
+var card := CardMesh3D.new()
+var turn: Tween
+var show_back := false
+
+func _ready() -&gt; void:
+    var camera := Camera3D.new()
+    camera.position.z = 1.1
+    add_child(camera)
+    camera.make_current()
+    add_child(DirectionalLight3D.new())
+
+    card.card_data = face
+    add_child(card)
+
+func _unhandled_key_input(event: InputEvent) -&gt; void:
+    if event is InputEventKey and event.keycode == KEY_SPACE:
+        if event.pressed and not event.echo:
+            flip()
+
+func flip() -&gt; void:
+    if turn:
+        turn.kill()
+    show_back = not show_back
+    turn = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+    turn.tween_property(card, "rotation:y", PI if show_back else 0.0, 0.35)
+</code></pre>
+
+<p>You should see a green card labeled <strong>Front</strong>. Press <strong>Space</strong> to reveal the pink <strong>Back</strong> and press it again to return to the front. Each flip rotates the mesh around its local Y axis. Once the two faces are ready, flipping needs no new textures.</p>
+<p>Prefer to place cards in the editor? Add a <code>CardMesh3D</code> node directly to a lit scene with a camera. Assign <strong>Card Data</strong> to preview the faces, then adjust <strong>Card Width</strong>, <strong>Thickness</strong> and <strong>Corner Radius</strong>. The node generates its mesh and material when the scene opens.</p>
+
+<h2>Reuse a card from your deck</h2>
+<p>Drag the resource from <a href="first-card.html">Your first card</a> into the root’s <strong>Face</strong> field. Or <a href="installation.html#use-the-standard-deck">install the standard deck</a> and drag in <a href="../../examples/cards/standard_deck/spade/ace_spade.tres">ace_spade.tres</a>. Run the scene again. You should see your custom face or the ace of spades.</p>
+<p>Leave the mesh’s layout names empty to use the resource’s layouts. A layout set on the mesh takes priority. If neither supplies a layout, the baker uses the defaults in <code>CardGlobal</code>. Backs share one texture slot per layout by default. Enable <code>CardMesh3D.back_uses_card_data</code> if your back displays data from each card.</p>
+
+<h3>Change a single copy</h3>
+<p>With the standard ace assigned, add this function to the script and call <code>make_gold(card)</code> at the end of <code>_ready()</code>. The copy gets a gold tint while the saved deck stays unchanged.</p>
+<pre data-check="Gold3D"><code class="language-gdscript">func make_gold(mesh: CardMesh3D) -&gt; void:
+    var data := mesh.card_data.duplicate() as StandardCardResource
+    data.current_modifier = StandardCardResource.Modifier.GOLD
+    mesh.card_data = data
+</code></pre>
+<p>Assigning <code>card_data</code> requests the faces automatically. If you edit the same resource in place later, call <code>CardMesh3D.refresh_layout()</code>. The cache key uses the definition ID and <code>CardResource.to_snapshot_data()</code>. If two variants need different artwork, give them distinct IDs or include the distinguishing value in their snapshot data. Use <code>refresh_layout(true)</code> to redraw a shared face under its existing key.</p>
+
+<h2>Pick a card or drop it on a table</h2>
+<p><code>CardMesh3D</code> draws the card. Your scene handles picking, movement and physics. The 2D <code>CardHand</code>, <code>CardPile</code> and <code>CardSlot</code> containers operate on <code>Card</code> controls.</p>
+<table>
+<thead><tr><th>For this interaction</th><th>Parent and orientation</th><th>How it works</th></tr></thead>
+<tbody>
+<tr><td>Click an upright card</td><td><code>Area3D</code> · Vertical (+Z)</td><td>Give the area a <code>CollisionShape3D</code>. Handle <code>input_event</code> on the area and rotate just the mesh so the click target stays put. See <a href="../../examples/card_3d/hand_card.gd">hand_card.gd</a>.</td></tr>
+<tr><td>Drop a card face up</td><td><code>RigidBody3D</code> · Horizontal (+Y)</td><td>Put the mesh and a box collider under the body. Add a <code>StaticBody3D</code> with a collider below it for the table. See <a href="../../examples/card_3d/PhysicsCard.tscn">PhysicsCard.tscn</a>.</td></tr>
+</tbody>
+</table>
+<p><img src="assets/media/3d-physics.webp" alt="Several cards have landed on the table in front of the upright hand"></p>
+<p>The front layout determines the card’s height. Read <code>CardMesh3D.get_card_size_3d()</code> once both faces are ready. A cached card can finish during <code>add_child()</code>, so check <code>is_baked()</code> before awaiting <code>faces_baked</code>. The <a href="api-cardmesh3d.html">physics example</a> sizes a horizontal collider this way.</p>
+
+<h2>Load a whole deck</h2>
+<p>The shared <code>CardAtlasBaker</code> captures matching face requests together, copies the results into texture pages and frees the temporary layouts and viewports. For a large deal, move that work to a loading screen. Call <code>await prepare_deck(deck)</code> with the same deck you’ll use to create the meshes.</p>
+<pre data-check="Deck3D"><code class="language-gdscript">func prepare_deck(deck: CardDeck) -&gt; void:
+    var baker := CardGlobal.get_atlas_baker()
+    if not await baker.bake_deck(deck):
+        return
+    print(baker.get_cached_face_count(), " cached faces on ",
+        baker.get_page_count(), " pages")
+</code></pre>
+<p>Starting with an empty cache, the standard deck gives <strong>54 cached faces</strong>. The baker prepares the default back as well as the deck’s 52 fronts and shared back. To bake just the 53 faces the deck uses, pass <code>LayoutID.STANDARD_LAYOUT</code> and <code>LayoutID.STANDARD_BACK_LAYOUT</code> as the second and third arguments to <code>bake_deck()</code>.</p>
+<p>In the <a href="examples.html#3d-table">3D table example</a>, switch from <strong>52 cards</strong> to <strong>200 cards</strong>. The grid repeats the same definitions, so the extra cards can reuse the cached faces.</p>
+<h3>Choose a texture size</h3>
+<p>By default, each atlas page and temporary capture fits within <strong>2,048 × 2,048 pixels</strong>. The baker fits fewer rows and columns as faces grow. If a single face plus its padding exceeds the limit, the baker reduces its resolution proportionally. The mesh and collider keep their dimensions.</p>
+<p>Set <code>baker.max_texture_size</code> before baking. For example, use <code>1024</code> for smaller textures on a memory-constrained device. More pages can mean more frames before the deck is ready. Awaiting <code>bake_deck()</code> covers all captures in the batch.</p>
+<p>The size limit applies per texture. Total memory also depends on how many faces you keep. The default budget is 128 faces. Set <code>CardAtlasBaker.max_cached_faces</code> high enough to hold the variants you want ready at once. Live cards keep their slots even above the budget. After freeing a table, call <code>CardAtlasBaker.trim_cache()</code> on the baker to release unused faces and empty pages.</p>
+
+<h2>Troubleshooting</h2>
+<table>
+<thead><tr><th>Symptom</th><th>What to check</th></tr></thead>
+<tbody>
+<tr><td>The card looks edge-on</td><td>Use a camera on +Z for a vertical card. Look down from +Y for a horizontal card.</td></tr>
+<tr><td>The wrong face appears</td><td>Clear the mesh’s layout override, then confirm the resource’s layout is enabled in the Card Layouts dock.</td></tr>
+<tr><td>Pixel art looks soft</td><td>Try <strong>Nearest Mipmap</strong> under Texture Filter. For close-ups, increase <strong>Render Scale</strong> before baking. Doubling the scale quadruples the face’s pixel count.</td></tr>
+<tr><td>A hover effect stays still</td><td>A baked face is a snapshot. <code>CardMesh3D.bake_2d_shaders</code> captures a single state. For live highlights, use a spatial shader on <code>CardMesh3D.custom_material</code> or animate the mesh.</td></tr>
+</tbody>
+</table>

@@ -16,7 +16,8 @@ const hooks = new Set(`_card_ready _layout_ready _update_display _flip_in _flip_
 
 const parents = {
   Container: 'Control', BaseButton: 'Control', Panel: 'Control', Control: 'CanvasItem',
-  CanvasItem: 'Node', Node: 'Object', Resource: 'RefCounted', RefCounted: 'Object',
+  CanvasItem: 'Node', MeshInstance3D: 'GeometryInstance3D', GeometryInstance3D: 'VisualInstance3D',
+  VisualInstance3D: 'Node3D', Node3D: 'Node', Node: 'Object', Resource: 'RefCounted', RefCounted: 'Object',
 }
 const badges = {
   CardResource: 'Abstract', CardAnimationResource: 'Abstract', ContainerShape: 'Abstract',
@@ -35,7 +36,7 @@ const notes = {
   focus_out_animation: 'Animation played when the card loses focus.',
   flip_in_animation: 'Animation played as this face appears.',
   flip_out_animation: 'Animation played as this face disappears.',
-  can_accept_card: 'Rejects a locked or full slot and cards that fail the placement rule.',
+  can_accept_card: 'Returns false when the slot is locked, full, or the card fails the placement rule, without emitting card_rejected.',
   get_shader: 'Returns the shader for an effect selected by name or index.',
   get_shader_parameter: 'Reads a uniform from the selected effect on this card.',
   positions: 'Card centers in container-local pixels, in card order.',
@@ -184,7 +185,9 @@ export function renderClass(page, types, search) {
     const type = byName(name)
     if (type && type !== page) return `<a href="${type.id}.html">${name}</a>`
     const owner = byName(name.split('.')[0])
-    if (!type && owner && name.includes('.')) return `<a href="${owner.id}.html#enumerations">${name}</a>`
+    if (!type && owner && name.includes('.') && owner.own.some(m => m.kind === 'Enumerations')) {
+      return `<a href="${owner.id}.html#enumerations">${name}</a>`
+    }
     return escape(name)
   }
   const value = item => {

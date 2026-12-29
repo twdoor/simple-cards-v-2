@@ -13,63 +13,43 @@ signal mat_hovered()
 ##Emitted when mouse exits mat area
 signal mat_unhovered()
 
-var _card_over: bool = false
-var _card_currently_over: Card = null
-var _drag_source: CardContainer
+func _enter_tree() -> void:
+	if Engine.is_editor_hint(): return
+	CardGlobal._register_drop_target(self)
+
 
 func _ready() -> void:
-	CardGlobal.holding_card.connect(_on_holding_card)
-	CardGlobal.dropped_card.connect(_on_card_dropped)
-	
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
-	
-	set_process(false)
 
 
-func _process(_delta: float) -> void:
-	var cursor_pos = CardGlobal.get_cursor_position()
-	var is_over = get_global_rect().has_point(cursor_pos)
-	
-	if is_over and not _card_over:
-		_card_over = true
-		_card_currently_over = CardGlobal.current_held_item
-		card_entered.emit(_card_currently_over)
-		_handle_card_entered(_card_currently_over)
-	
-	elif not is_over and _card_over:
-		_card_over = false
-		if _card_currently_over:
-			card_exited.emit(_card_currently_over)
-			_handle_card_exited(_card_currently_over)
-		_card_currently_over = null
+func _on_drag_entered(card: Card) -> void:
+	card_entered.emit(card)
+	_handle_card_entered(card)
 
 
-func _on_holding_card(card: Card) -> void:
-	_drag_source = card.get_parent() as CardContainer
-	set_process(true)
+func _on_drag_exited(card: Card) -> void:
+	card_exited.emit(card)
+	_handle_card_exited(card)
 
 
-func _on_card_dropped() -> void:
-	var lead := _card_currently_over
-	# Another overlapping drop target may already have accepted the group.
-	if _card_over and is_instance_valid(lead) and (lead.get_parent() as CardContainer) == _drag_source:
-		var group: Array[Card] = [lead]
-		if _drag_source is CardHand:
-			var stack := (_drag_source as CardHand).get_drag_stack()
-			if not stack.is_empty() and stack.front() == lead:
-				group = stack
-		card_dropped.emit(_drag_source, group)
-		_handle_dropped_group(_drag_source, group)
+func _on_drag_dropped(card: Card, source: Node) -> void:
+	var drag_source := source as CardContainer
+	if not is_instance_valid(card) or (card.get_parent() as CardContainer) != drag_source:
+		return
+	var group: Array[Card] = [card]
+	if drag_source is CardHand:
+		var stack := (drag_source as CardHand).get_drag_stack()
+		if not stack.is_empty() and stack.front() == card:
+			group = stack
+	card_dropped.emit(drag_source, group)
+	_handle_dropped_group(drag_source, group)
 
-	_card_over = false
-	_card_currently_over = null
-	_drag_source = null
-	set_process(false)
 
 func _on_mouse_entered() -> void:
 	mat_hovered.emit()
 	_handle_mat_hovered()
+
 
 func _on_mouse_exited() -> void:
 	mat_unhovered.emit()
@@ -77,10 +57,8 @@ func _on_mouse_exited() -> void:
 
 
 func _exit_tree() -> void:
-	if CardGlobal.holding_card.is_connected(_on_holding_card):
-		CardGlobal.holding_card.disconnect(_on_holding_card)
-	if CardGlobal.dropped_card.is_connected(_on_card_dropped):
-		CardGlobal.dropped_card.disconnect(_on_card_dropped)
+	if not Engine.is_editor_hint():
+		CardGlobal._unregister_drop_target(self)
 	if mouse_entered.is_connected(_on_mouse_entered):
 		mouse_entered.disconnect(_on_mouse_entered)
 	if mouse_exited.is_connected(_on_mouse_exited):

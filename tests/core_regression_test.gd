@@ -4,14 +4,23 @@ const ClickablePile = preload("res://examples/cards/clickable_pile.gd")
 
 class RejectSlot extends CardSlot:
 	var reject: bool = false
+	var lock_events: Array[bool] = []
+	var rejected_events: Array[String] = []
 	func _check_conditions(_card: Card) -> bool:
 		return not reject
+	func _handle_slot_lock_changed(is_locked: bool) -> void:
+		lock_events.append(is_locked)
+	func _handle_card_rejected(_card: Card, reason: String) -> void:
+		rejected_events.append(reason)
 
 class CountingPile extends CardPile:
 	var checks := 0
+	var shuffles := 0
 	func _check_conditions(_card: Card) -> bool:
 		checks += 1
 		return true
+	func _handle_shuffled_pile() -> void:
+		shuffles += 1
 
 var failures: Array[String] = []
 var events: Array[String] = []
@@ -48,6 +57,7 @@ func _run() -> void:
 	await _undo()
 	await _solitaire_interrupted_undo()
 	await _solitaire_stack_drop()
+	await _centralized_drop_targeting()
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty(): print("Core regression tests passed.")
@@ -361,9 +371,17 @@ func _slots() -> void:
 	var ca := _card(a)
 	var cb := _card(b)
 	a.lock()
+	a.lock()
+	expect(a.lock_events == [true], "Locking a slot should notify _handle_slot_lock_changed once.")
 	expect(not a.swap_with(b), "Locked slot accepted swap.")
 	a.unlock()
+	expect(a.lock_events == [true, false], "Unlocking a slot should notify _handle_slot_lock_changed.")
 	b.reject = true
+	var query_rejects: Array[String] = []
+	b.card_rejected.connect(func(_card, reason): query_rejects.append(reason))
+	expect(not b.can_accept_card(ca), "Slot with failing condition should report false.")
+	expect(query_rejects.is_empty() and b.rejected_events.is_empty(),
+		"Querying CardSlot.can_accept_card must not emit rejection side effects.")
 	expect(not a.swap_with(b), "Slot swap bypassed target conditions.")
 	expect(a.get_card() == ca and b.get_card() == cb, "Rejected swap mutated cards.")
 	b.reject = false
@@ -376,6 +394,12 @@ func _slots() -> void:
 	a.reject = true
 	b._handle_drop(a.get_card())
 	expect(a.get_card() == cb and b.get_card() == ca, "Drop swap bypassed source placement conditions.")
+	expect(query_rejects == ["source_rejected"] and b.rejected_events == ["source_rejected"],
+		"Rejected drop should still emit card_rejected and call _handle_card_rejected.")
+	var pile := CountingPile.new()
+	root.add_child(pile)
+	pile.shuffle()
+	expect(pile.shuffles == 1, "CardPile.shuffle did not invoke _handle_shuffled_pile.")
 	root.queue_free()
 	await get_tree().process_frame
 
@@ -576,6 +600,16 @@ func _motion_and_navigation() -> void:
 	expect(a._motion._pos_tween == null and a._motion._scale_tween == null and a._motion._rotation_tween == null,
 		"Motion cancellation retained tween state")
 
+	var cursor_for_c := hand.get_global_transform() * hand._card_positions[2]
+	hand._drag_start_index = 0
+	expect(hand._find_insertion_index(cursor_for_c) == 2,
+		"Transformed hand miscomputed reorder insertion index.")
+	var transformed_slot := CardSlot.new()
+	transformed_slot.size = Vector2(140, 200)
+	root.add_child(transformed_slot)
+	expect(transformed_slot.get_card_target_position(a).is_equal_approx(transformed_slot.size / 2.0 - a.pivot_offset),
+		"Transformed slot did not center card in local coordinates.")
+
 	root.queue_free()
 	await get_tree().process_frame
 
@@ -684,7 +718,181 @@ func _solitaire_stack_drop() -> void:
 
 
 func _drop_on_mat(mat: CardMat, lead: Card) -> void:
-	mat._on_holding_card(lead)
-	mat._card_currently_over = lead
-	mat._card_over = true
-	mat._on_card_dropped()
+	mat._on_drag_dropped(lead, lead.get_parent())
+
+
+func _move_pointer(pos: Vector2) -> void:
+	CardGlobal._cursor_override = pos
+
+
+func _centralized_drop_targeting() -> void:
+	var root := Control.new()
+	add_child(root)
+	var base_target_count := CardGlobal._drop_targets.size()
+
+	# Hidden child CardSlot over a CardMat must be ignored until shown.
+	var mat := CardMat.new()
+	mat.position = Vector2(50, 50)
+	mat.size = Vector2(200, 200)
+	root.add_child(mat)
+
+	var child_slot := CardSlot.new()
+	child_slot.position = Vector2(20, 20)
+	child_slot.size = Vector2(100, 120)
+	child_slot.visible = false
+	mat.add_child(child_slot)
+
+	var hand := CardHand.new()
+	hand.shape = LineShape.new()
+	hand.card_move_duration = 0.0
+	root.add_child(hand)
+	var card := _card(hand)
+
+	var log: Array[String] = []
+	mat.card_entered.connect(func(_c): log.append("mat_enter"))
+	mat.card_exited.connect(func(_c): log.append("mat_exit"))
+	mat.card_dropped.connect(func(_s, _g): log.append("mat_drop"))
+	child_slot.card_entered.connect(func(_c): log.append("slot_enter"))
+	child_slot.card_exited.connect(func(_c): log.append("slot_exit"))
+	child_slot.card_dropped_on.connect(func(_c): log.append("slot_drop"))
+
+	expect(not CardGlobal.is_processing(), "CardGlobal should not process while idle.")
+	expect(not mat.is_processing() and not child_slot.is_processing(),
+		"CardMat and CardSlot should not process while idle.")
+
+	_move_pointer(Vector2(100, 100))
+	CardGlobal.current_held_item = card
+	expect(CardGlobal.is_processing(), "CardGlobal should process while dragging.")
+	expect(not mat.is_processing() and not child_slot.is_processing(),
+		"CardMat and CardSlot should stay idle during a drag.")
+	await get_tree().process_frame
+	expect(log == ["mat_enter"], "Hidden CardSlot must not intercept hover over CardMat.")
+
+	child_slot.visible = true
+	await get_tree().process_frame
+	expect(log == ["mat_enter", "mat_exit", "slot_enter"],
+		"Showing child CardSlot should switch hover from CardMat to CardSlot.")
+
+	CardGlobal.current_held_item = null
+	expect(not CardGlobal.is_processing(), "CardGlobal should stop processing after drop.")
+	expect(log == ["mat_enter", "mat_exit", "slot_enter", "slot_drop"] and child_slot.get_card() == card,
+		"Overlapping drop should go only to the topmost CardSlot.")
+
+	# Sibling overlap with higher z_index wins regardless of tree order.
+	var low_slot := CardSlot.new()
+	low_slot.position = Vector2(300, 50)
+	low_slot.size = Vector2(120, 120)
+	low_slot.z_index = 10
+	root.add_child(low_slot)
+	var high_slot := CardSlot.new()
+	high_slot.position = Vector2(300, 50)
+	high_slot.size = Vector2(120, 120)
+	high_slot.z_index = 2
+	root.add_child(high_slot)
+	var z_events: Array[String] = []
+	low_slot.card_entered.connect(func(_c): z_events.append("z10"))
+	high_slot.card_entered.connect(func(_c): z_events.append("z2"))
+	_move_pointer(Vector2(360, 110))
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	expect(z_events == ["z10"], "Higher z_index target should beat later sibling in tree order.")
+	CardGlobal._cancel_drag()
+	low_slot.queue_free()
+	high_slot.queue_free()
+	await get_tree().process_frame
+
+	# Rotated & scaled CardSlot hit-testing uses local rect, not AABB.
+	var rot_slot := CardSlot.new()
+	rot_slot.position = Vector2(600, 200)
+	rot_slot.size = Vector2(120, 40)
+	rot_slot.pivot_offset = Vector2(60, 20)
+	rot_slot.rotation = PI * 0.25
+	rot_slot.scale = Vector2(1.5, 1.5)
+	root.add_child(rot_slot)
+	var rot_events: Array[String] = []
+	rot_slot.card_entered.connect(func(_c): rot_events.append("enter"))
+	rot_slot.card_dropped_on.connect(func(_c): rot_events.append("drop"))
+	var aabb_miss := rot_slot.get_global_rect().position + Vector2(4, 4)
+	_move_pointer(aabb_miss)
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	expect(rot_events.is_empty(), "Point inside AABB corner outside rotated slot must not hover.")
+	var rot_center := rot_slot.get_global_transform() * (rot_slot.size * 0.5)
+	_move_pointer(rot_center)
+	await get_tree().process_frame
+	expect(rot_events == ["enter"], "Point inside rotated/scaled slot should hover.")
+	CardGlobal.current_held_item = null
+	expect(rot_events == ["enter", "drop"] and rot_slot.get_card() == card,
+		"Drop inside rotated/scaled slot should be accepted.")
+
+	# abandon_on_empty_space behavior: self-drop, locked-target reject, and empty-space abandon.
+	var slot_a := CardSlot.new()
+	slot_a.position = Vector2(50, 350)
+	slot_a.size = Vector2(100, 120)
+	slot_a.abandon_on_empty_space = true
+	root.add_child(slot_a)
+	slot_a.card_move_duration = 0.0
+	var slot_b := RejectSlot.new()
+	slot_b.position = Vector2(200, 350)
+	slot_b.size = Vector2(100, 120)
+	slot_b.lock()
+	root.add_child(slot_b)
+	slot_b.card_move_duration = 0.0
+	card.move_to(slot_a, Card.MoveConfig.new(0.0))
+
+	var abandon_events: Array[String] = []
+	slot_a.card_abandoned.connect(func(_c): abandon_events.append("abandoned"))
+	slot_b.card_rejected.connect(func(_c, reason): abandon_events.append("reject:" + reason))
+
+	# Drop back onto slot_a.
+	_move_pointer(slot_a.position + Vector2(50, 60))
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	CardGlobal.current_held_item = null
+	expect(abandon_events.is_empty() and slot_a.get_card() == card,
+		"Dropping back onto own slot must not abandon.")
+
+	# Drop onto locked slot_b.
+	_move_pointer(slot_b.position + Vector2(50, 60))
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	CardGlobal.current_held_item = null
+	expect(abandon_events == ["reject:slot_locked"] and slot_a.get_card() == card,
+		"Dropping onto locked slot must reject and settle back without abandoning.")
+
+	# Drop onto empty space.
+	_move_pointer(Vector2(10, 10))
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	CardGlobal.current_held_item = null
+	expect(abandon_events == ["reject:slot_locked", "abandoned"] and slot_a.is_empty(),
+		"Dropping onto empty space should abandon when enabled.")
+
+	# Dragging from a locked slot cancels cleanly without firing card_dropped_on.
+	slot_b.unlock()
+	card.move_to(slot_b, Card.MoveConfig.new(0.0))
+	slot_b.lock()
+	var locked_drops: Array[String] = []
+	slot_a.card_dropped_on.connect(func(_c): locked_drops.append("a"))
+	slot_b.card_dropped_on.connect(func(_c): locked_drops.append("b"))
+	_move_pointer(slot_a.position + Vector2(50, 60))
+	CardGlobal.current_held_item = card
+	await get_tree().process_frame
+	await get_tree().process_frame
+	expect(locked_drops.is_empty() and not CardGlobal.is_processing() and slot_b.get_card() == card,
+		"Dragging from a locked slot should cancel without dropping on a hovered slot.")
+
+	# Freeing a held card stops CardGlobal processing, and freeing root unregisters targets.
+	var temp_card := _card(hand)
+	CardGlobal.current_held_item = temp_card
+	expect(CardGlobal.is_processing(), "CardGlobal should be processing while holding temp_card.")
+	temp_card.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	expect(not CardGlobal.is_processing(), "Freeing held card should stop CardGlobal processing.")
+
+	CardGlobal._cursor_override = null
+	root.queue_free()
+	await get_tree().process_frame
+	expect(CardGlobal._drop_targets.size() == base_target_count,
+		"Freeing slots and mats should unregister them from CardGlobal._drop_targets.")

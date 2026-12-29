@@ -120,7 +120,7 @@ main { padding: 0 var(--gutter) 80px; min-width: 0 }
 .actions a:hover { background: var(--hover); border-color: var(--muted) }
 .actions .primary:hover { background: #92ffd8; border-color: #92ffd8 }
 .explore { margin: 36px 0 40px }
-.guides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 20px }
+.guides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 20px }
 .guides a { --color: var(--mint); display: block; position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: clamp(16px, 1.6vw, 25px) }
 .guides a:nth-child(2) { --color: var(--blue) }
 .guides a:nth-child(3) { --color: var(--violet) }

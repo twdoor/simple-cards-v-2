@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/card_3d_regression_test.gd" id="1_test"]
+
+[node name="Card3DRegressionTest" type="Node"]
+script = ExtResource("1_test")

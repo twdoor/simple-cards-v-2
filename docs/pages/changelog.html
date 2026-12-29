@@ -1,4 +1,28 @@
 <h1>Changelog</h1>
+<h2>Version 2.16</h2>
+<p>Unreleased · <a href="cards-3d.html">Flip a card in 3D</a> · <a href="#upgrading-from-215">Upgrading from 2.15</a></p>
+<h3>3D cards</h3>
+<ul>
+  <li><strong>Shared layouts.</strong> Use the same card resources and layouts in 2D and 3D. <a href="api-cardmesh3d.html">CardMesh3D</a> supports upright and flat cards, rounded corners, editor previews, nearest and linear filtering, and custom shader materials.</li>
+  <li><strong>Texture sharing.</strong> <a href="api-cardatlasbaker.html">CardAtlasBaker</a> batches requests and shares finished textures between cards. It reuses unused slots and frees empty pages. Adjust the 128-face budget with <code>max_cached_faces</code> or call <code>trim_cache()</code> to release unused faces. Live cards keep their textures.</li>
+  <li><strong>Large decks.</strong> The baker splits large batches across captures. Each page and capture fits within 2,048 × 2,048 pixels by default. Use <code>max_texture_size</code> to <a href="cards-3d.html#choose-a-texture-size">change the limit</a>.</li>
+  <li><strong>3D table example.</strong> <a href="examples.html#3d-table">Flip cards, change their finish, drop them onto a table</a> or compare grids of 52 and 200 rotating cards. The grid camera adjusts when you resize the window.</li>
+</ul>
+<h3>Fixes</h3>
+<ul>
+  <li>Dragging cards in a <code>CardHand</code> and centering them in a <code>CardSlot</code> now account for scaled or rotated parents.</li>
+  <li><code>CardGlobal.get_layout_tags()</code> accepts <code>StringName</code> IDs and returns a copy so callers can edit tags without changing the registered layout.</li>
+  <li>Opening the project on another machine no longer changes <code>layout_cache.json</code> solely because the scene timestamps differ.</li>
+  <li><code>CardGlobal</code> now tracks dragged-card hover and drops for <code>CardSlot</code> and <code>CardMat</code> targets in a single loop while dragging. Hit-testing accounts for scaled or rotated controls, ignores hidden targets, and delivers overlapping hovers and drops only to the topmost visible target.</li>
+</ul>
+<h3 id="upgrading-from-215">Upgrading from 2.15</h3>
+<ul>
+  <li>Existing 2D games can keep their layouts and containers. If you copied <code>examples/cards/viewport_layout/</code> into your project, update that folder to apply the atlas size limit to its shader passes during 3D baking.</li>
+  <li>For placement previews, use the boolean returned by <code>CardSlot.can_accept_card()</code>. Only rejected drops emit <code>card_rejected</code> and call <code>_handle_card_rejected()</code>.</li>
+  <li><code>CardPile.shuffle()</code> now calls <code>_handle_shuffled_pile()</code>. Changing <code>CardSlot.slot_locked</code> calls <code>_handle_slot_lock_changed()</code> once per change. If you connected a signal to the same callback as a workaround, remove that connection to avoid handling events twice.</li>
+  <li>Hidden <code>CardSlot</code> and <code>CardMat</code> nodes (<code>visible = false</code>) no longer receive drops, and overlapping targets deliver hover and drop events only to the topmost visible target. Use transparent styling (such as <code>self_modulate.a = 0</code> or an empty <code>StyleBox</code>) for invisible drop zones.</li>
+</ul>
+
 <h2>Version 2.15</h2>
 <p><time datetime="2026-12-13">December 13, 2026</time> · <a href="multiplayer.html#migrating-from-214">Migrating multiplayer from 2.14</a></p>
 <h3>Changes</h3>

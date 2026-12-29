@@ -1,4 +1,4 @@
-## Native release checks. Run this scene with -- --case=balatro|solitaire|macau-host|macau-client.
+## Native release checks. Run with -- --case=card-3d|balatro|solitaire|macau-host|macau-client.
 extends Node
 
 var failures: Array[String] = []
@@ -21,8 +21,11 @@ func _run() -> void:
 		get_tree().quit(1))
 	if "--export-smoke" in OS.get_cmdline_user_args():
 		check(OS.has_feature("template"), "Export check ran in the editor executable")
+		if test_case == "card-3d":
+			check(OS.has_feature("release"), "3D export check requires a release build")
 	seed(214)
 	match test_case:
+		"card-3d": await _card_3d()
 		"balatro": await _balatro()
 		"solitaire": await _solitaire()
 		"macau-host", "macau-client": await _macau()
@@ -63,11 +66,11 @@ func click(node: Control, fraction := Vector2(0.5, 0.5)) -> void:
 	await button(position, true)
 	await button(position, false)
 
-func button(position: Vector2, pressed: bool) -> void:
+func button(position: Vector2, pressed: bool, index: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	var event := InputEventMouseButton.new()
 	event.position = position
 	event.global_position = position
-	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_index = index
 	event.pressed = pressed
 	get_tree().root.push_input(event, true)
 	await get_tree().create_timer(0.04).timeout
@@ -92,7 +95,116 @@ func screenshot(label: String) -> void:
 	if artifacts.is_empty() or DisplayServer.get_name() == "headless": return
 	DirAccess.make_dir_recursive_absolute(artifacts)
 	await RenderingServer.frame_post_draw
-	get_tree().root.get_texture().get_image().save_png(artifacts.path_join(label + ".png"))
+	var path := artifacts.path_join(label + ".png")
+	check(get_tree().root.get_texture().get_image().save_png(path) == OK, "Could not save " + path)
+
+func _card_3d() -> void:
+	if DisplayServer.get_name() == "headless":
+		check(false, "The 3D release check needs a display for pixel readback.")
+		return
+	if not CardGlobal.has_layout(LayoutID.STANDARD_LAYOUT) or not CardGlobal.has_layout(LayoutID.STANDARD_BACK_LAYOUT):
+		check(false, "Missing standard layouts. Check the exported layout cache and scenes.")
+		return
+	game = load("res://examples/card_3d/Card3DExample.tscn").instantiate()
+	add_child(game)
+	var camera: Camera3D = game.get_node("TableCamera")
+	var queen: Area3D = game.get_node("Showcase/Hand/QueenSpade")
+	var card: CardMesh3D = queen.get_node("Card")
+	check(game.hand.get_child_count() == 5, "Expected five cards in the 3D hand")
+	if not await wait_for(func(): return game.hand.get_children().all(func(area): return area.card.is_baked()), "3D hand bake"): return
+	await screenshot("3d-hand")
+
+	# Project the fixed pick area, then sample the moving mesh in its own coordinates.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var point := camera.unproject_position(queen.global_position)
+	pointer(point)
+	if not await wait_for(func(): return card.position.y > 0.09, "3D hover lift"): return
+	var paper := await _queen_paper(camera, card, false)
+	await button(point, true)
+	await button(point, false)
+	if not await wait_for(func(): return is_equal_approx(absf(card.rotation.y), PI), "3D flip to back"): return
+	await _queen_paper(camera, card, true)
+	await screenshot("3d-back")
+	await button(point, true)
+	await button(point, false)
+	if not await wait_for(func(): return is_zero_approx(card.rotation.y), "3D flip to front"): return
+	await button(point, true, MOUSE_BUTTON_RIGHT)
+	await button(point, false, MOUSE_BUTTON_RIGHT)
+	if not await wait_for(func(): return card.is_baked() and card.card_data.current_modifier == StandardCardResource.Modifier.GOLD, "gold face bake"): return
+	check(queen.original.current_modifier == StandardCardResource.Modifier.NONE, "Modifier changed the deck resource")
+	var gold := await _queen_paper(camera, card, false)
+	check(gold.b < paper.b - 0.04, "The gold modifier did not change the rendered paper")
+
+	await click(game.get_node("%Filter"))
+	check(card.get_card_material().shader == CardAtlasBaker.SHADER_NEAREST, "Nearest shader did not apply")
+	await _queen_paper(camera, card, false)
+	await click(game.get_node("%Drop"))
+	if not await wait_for(func(): return game.drops.get_child_count() == 1, "physics card spawn"): return
+	var body: RigidBody3D = game.drops.get_child(0)
+	check(body.position.y > 1.0, "Physics card did not start above the table")
+	if not await wait_for(func(): return body.sleeping and body.get_node("Card").is_baked(), "card landing"): return
+	check(body.position.y > 0.0 and body.position.y < 0.1, "Card did not settle on the table")
+	await screenshot("3d-physics")
+	await click(game.get_node("%Reset"))
+	if not await wait_for(func(): return game.drops.get_child_count() == 0 and card.is_baked() and card.card_data.current_modifier == StandardCardResource.Modifier.NONE, "3D reset"): return
+
+	await click(game.get_node("%Deck"))
+	if not await _check_grid(52): return
+	var baker := CardGlobal.get_atlas_baker()
+	var faces := baker.get_cached_face_count()
+	var pages := baker.get_page_count()
+	var designs := {}
+	for mesh in game.grid.get_children():
+		var entry := baker.get_cached_face(LayoutID.STANDARD_LAYOUT, mesh.card_data)
+		if not entry:
+			check(false, "Missing standard deck face in atlas")
+			return
+		var image := entry.page.image.get_region(entry.page.slot_pixels[entry.slot])
+		if not image.is_invisible():
+			designs[hash(image.get_data())] = true
+	check(designs.size() == 52, "Expected 52 distinct, visible fronts, got %d" % designs.size())
+	await click(game.get_node("%Stress"))
+	if not await _check_grid(200): return
+	check(baker.get_cached_face_count() == faces and baker.get_page_count() == pages,
+		"Repeated cards allocated additional faces or pages")
+	await click(game.get_node("%Show"))
+	check(camera.current and game.grid.get_child_count() == 0 and game.hand.is_visible_in_tree(), "Showcase did not restore the hand")
+	print("CHECKED 3D picking, flip, rendered faces, modifier, filter, physics, reset and 52/200-card grids")
+
+
+func _queen_paper(camera: Camera3D, card: CardMesh3D, back: bool) -> Color:
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var center := Vector2i(camera.unproject_position(card.global_position))
+	var side := Vector2i(camera.unproject_position(card.to_global(Vector3(0.21, 0, 0))))
+	var paper := image.get_pixelv(side)
+	if back:
+		check(paper.r > 0.2 and paper.r > paper.g + 0.15 and paper.r > paper.b, "Missing red card back")
+	else:
+		check(paper.r > 0.65 and paper.get_luminance() > image.get_pixelv(center).get_luminance() + 0.35,
+			"Missing light paper or dark spade on the rendered queen")
+	return paper
+
+
+func _check_grid(count: int) -> bool:
+	if not await wait_for(func():
+		return game.grid.get_child_count() == count and game.grid.get_children().all(func(mesh): return mesh.is_baked()),
+		"%d baked 3D cards" % count): return false
+	var camera: Camera3D = game.get_node("GridCamera")
+	check(camera.current, "Grid camera is inactive")
+	var first: CardMesh3D = game.grid.get_child(0)
+	var start := first.transform
+	if not await wait_for(func(): return not first.transform.is_equal_approx(start), "rotating grid"): return false
+	# Check the full face width even if the outer cards are currently edge-on.
+	var half_size := first.get_card_size_3d() * 0.5
+	var corner := first.global_position + Vector3(-half_size.x, half_size.y, 0)
+	check(camera.is_position_in_frustum(corner) and camera.is_position_in_frustum(-corner),
+		"Grid camera clips the outer cards in the %d-card view" % count)
+	if not await wait_for(func(): return game.get_node("%Stats").text.begins_with("%d cards" % count), "grid stats"): return false
+	await screenshot("3d-grid-%d" % count)
+	return true
+
 
 func _balatro() -> void:
 	game = load("res://examples/balatro/BalatroExample.tscn").instantiate()

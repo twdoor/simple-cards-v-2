@@ -67,7 +67,7 @@ const home = `
   <div>
     <div class="engine">${icon('godotengine')} Godot 4.7.2+</div>
     <h1>Simple Cards</h1>
-    <p>Build card games in Godot with draggable cards, custom faces, hands, piles, and animated transfers.</p>
+    <p>Design a card face once. Use it in a draggable 2D hand or flip it on a 3D table in Godot.</p>
     <div class="actions">
       <a href="installation.html" class="primary">Get started ${icon('arrow-right')}</a>
       <a href="api.html">${icon('code-xml')} API reference</a>
@@ -85,6 +85,10 @@ const home = `
     <a href="dealing.html">
       ${icon('layers')}${icon('arrow-up-right')}
       <h3>Deal a hand</h3><p>Draw five cards, discard one, and refill the hand.</p>
+    </a>
+    <a href="cards-3d.html">
+      ${icon('box')}${icon('arrow-up-right')}
+      <h3>3D cards</h3><p>Flip a card, change its finish and drop it on a table.</p>
     </a>
     <a href="multiplayer.html">
       ${icon('users')}${icon('arrow-up-right')}

@@ -3,6 +3,7 @@ import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { XMLParser } from 'fast-xml-parser'
+import { brandIcon } from './template.mjs'
 
 // Compile the snippets in a regular scene so the CardGlobal autoload is available.
 // The scripts are loaded, never attached to nodes or played.
@@ -47,7 +48,7 @@ export function extractClasses(snippets) {
   }
   try {
     mkdirSync(output)
-    for (const path of ['project.godot', 'addons/simple_cards', 'examples', 'github/assets/simple_card_v2.png']) {
+    for (const path of ['project.godot', 'addons/simple_cards', 'examples', 'github/' + brandIcon]) {
       cpSync('../' + path, join(project, path), { recursive: true })
     }
     run('--editor', '--import', '--quit')

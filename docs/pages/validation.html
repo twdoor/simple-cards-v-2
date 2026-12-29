@@ -8,13 +8,15 @@
   <li>Look for <code>PASS: all validation checks</code> in the <strong>Output</strong> panel.</li>
 </ol>
 <p>Working on a drag or a slot swap? Open <a href="../../tests/CoreRegressionTest.tscn">CoreRegressionTest.tscn</a> and press <strong>F6</strong> to run just those core tests.</p>
+<p>For 3D cards, run <a href="../../tests/Card3DRegressionTest.tscn">Card3DRegressionTest.tscn</a> with <strong>F6</strong> to exercise the renderer during atlas uploads. The headless suite skips the pixel capture.</p>
 
 <h2 id="run-from-the-command-line">From a terminal</h2>
 <p>Run these commands from the repository root.</p>
 <pre><code class="language-sh">godot --headless --editor --path . --import --quit
 godot --headless --path . --script tests/run_tests_headless.gd
 </code></pre>
-<p>The editor also checks how shaders look on screen. To include those checks from a desktop terminal, add <code>-- --rendered</code> to the second command.</p>
+<p>The editor also runs the shader and 3D table checks in visible windows. To include them from a desktop terminal, add <code>-- --rendered</code> to the second command. The 3D check moves the mouse, so leave the pointer still while it runs.</p>
+<p>Before a release, <a href="releasing.html#verify-3d-export">run the 3D check in an exported game</a>. The optional <code>--export-smoke</code> flag builds and runs a Linux x86_64 release in a temporary directory.</p>
 
 <h2 id="shutdown-notices">Reading the validation results</h2>
 <p>If a test fails, look for <code>FAIL</code> and the path to the saved logs at the end of the output. If Macau can’t connect, check that two local processes can talk over UDP.</p>

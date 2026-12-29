@@ -56,7 +56,23 @@ var _rebuild_pending := false
 var _watched_shaders: Dictionary[ShaderMaterial, Shader] = {}
 var _watched_code: Array[Shader] = []
 var _target_size := Vector2i.ZERO
-var _build_revision := 0
+var _capture_size_limit := 0
+
+
+## Constrains the source and shader passes when this layout is used for an atlas capture.
+## A zero limit leaves regular 2D layouts at their requested resolution.
+func set_capture_size_limit(limit: int) -> void:
+	_capture_size_limit = maxi(0, limit)
+	_queue_rebuild()
+
+
+func _capture_size(logical: Vector2, scale: float) -> Vector2i:
+	var pixels := logical * scale
+	if _capture_size_limit > 0:
+		var limit := Vector2.ONE * _capture_size_limit
+		pixels *= minf(1.0, float(_capture_size_limit) / maxf(1.0, maxf(pixels.x, pixels.y)))
+		pixels = pixels.min(limit)
+	return Vector2i(pixels.ceil()).max(Vector2i(2, 2))
 
 
 ## Select an effect by its array index or unique material Resource Name.
@@ -201,7 +217,7 @@ func _apply_card_size() -> void:
 	var source := get_node_or_null("SubViewport") as SubViewport
 	if source and card_size != Vector2i.ZERO:
 		source.size_2d_override = card_size
-		source.size = card_size.max(Vector2i(2, 2))
+		source.size = _capture_size(Vector2(card_size), 1.0)
 	super._apply_card_size()
 	_queue_rebuild()
 
@@ -249,7 +265,8 @@ func _rebuild_stack() -> void:
 	_rebuild_pending = false
 	if not is_inside_tree():
 		return
-	_build_revision += 1
+	if RenderingServer.frame_post_draw.is_connected(_finish_prime):
+		RenderingServer.frame_post_draw.disconnect(_finish_prime)
 	if is_instance_valid(_output):
 		_output.texture = null
 	for viewport in _passes:
@@ -264,7 +281,7 @@ func _rebuild_stack() -> void:
 		update_configuration_warnings()
 		return
 	var logical_size := Vector2(card_size) + Vector2.ONE * effect_padding * 2.0
-	_target_size = Vector2i((logical_size * render_scale).ceil()).max(Vector2i(2, 2))
+	_target_size = _capture_size(logical_size, render_scale)
 	source.size = _target_size
 	# Preserve face anchors/layout dimensions while capturing scaled padding.
 	source.size_2d_override = card_size
@@ -316,12 +333,15 @@ func _prime_captures() -> void:
 		return
 	# Prime every dependency together rather than waiting for texture visibility
 	# to propagate through a long chain over successive frames.
-	var revision := _build_revision
 	get_node("SubViewport").render_target_update_mode = SubViewport.UPDATE_ONCE
 	for viewport in _passes:
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	await RenderingServer.frame_post_draw
-	if is_inside_tree() and revision == _build_revision:
+	# A cancelled atlas capture may free this layout before the next draw.
+	RenderingServer.frame_post_draw.connect(_finish_prime, CONNECT_ONE_SHOT)
+
+
+func _finish_prime() -> void:
+	if is_inside_tree():
 		request_render()
 
 
@@ -391,6 +411,8 @@ func _on_shader_changed() -> void:
 
 
 func _exit_tree() -> void:
+	if RenderingServer.frame_post_draw.is_connected(_finish_prime):
+		RenderingServer.frame_post_draw.disconnect(_finish_prime)
 	# Release resource callbacks even when callers retain a material after teardown.
 	for effect in _watched_shaders:
 		var callback := _on_material_changed.bind(effect)
