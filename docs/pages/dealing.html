@@ -18,6 +18,8 @@ func _ready() -&gt; void:
     discard.position = Vector2(704, 64)
     draw_pile.show_cards = true
     discard.show_cards = true
+    draw_pile.entry_face = CardMoveStyle.Face.BACK
+    hand.entry_face = CardMoveStyle.Face.FRONT
     hand.position = Vector2(168, 64)
     hand.shape = LineShape.new(0, 480, 96)
     hand.max_cards = 5
@@ -36,16 +38,15 @@ func _connect_card(card: Card, _data: CardResource) -&gt; void:
     card.card_clicked.connect(_discard)
 
 func _deal(count: int) -&gt; void:
-    var config := Card.MoveConfig.new(0.2)
-    config.face = Card.MoveFace.FRONT
-    var moved := await draw_pile.deal_to(hand, count, config, 0.07)
-    print("Dealt ", moved, " cards. Remaining ", draw_pile.get_card_count())
+    var deal := draw_pile.deal_to(hand, count, 0.07, CardMoveStyle.timed(0.2))
+    print("Dealt ", deal.count, " cards. Remaining ", draw_pile.get_card_count())
+    await deal.wait()
 
 func _discard(card: Card) -&gt; void:
     if busy or not hand.has_card(card):
         return
     busy = true
-    if await card.move_to(discard):
+    if await card.move_to(discard).wait():
         await _deal(1)
     busy = false
 </code></pre>
@@ -56,7 +57,7 @@ func _discard(card: Card) -&gt; void:
   <li><code>CardDeck</code> holds 52 definitions. The manager creates one live <code>Card</code> per entry and emits <code>card_created</code> for each one. Connect before setup so every card gets the click handler once.</li>
   <li>A <code>CardPile</code> hides its contents by default. Setting <code>show_cards</code> makes the stack visible. The cards stay disabled until they leave the pile.</li>
   <li><code>CardHand</code> inherits <code>max_cards</code> and <code>shape</code> from <code>CardContainer</code>. The hand accepts five cards. The line uses 480 pixels of width and at most 96 pixels between centers.</li>
-  <li>The manager starts the deck face down. Setting <code>config.face</code> to <code>FRONT</code> turns cards face up as they enter the hand.</li>
+  <li>The manager starts the deck face down. Setting <code>hand.entry_face</code> to <code>FRONT</code> turns cards face up as they enter the hand.</li>
 </ul>
 
 <h2>Follow one click</h2>
@@ -92,8 +93,8 @@ func _discard(card: Card) -&gt; void:
 </tr>
 </tbody>
 </table>
-<p>Use <code>await card.move_to(discard)</code> when the next action depends on <strong>arrival</strong>. A rejected or cancelled move returns <code>false</code>, so the hand gets no replacement. The <code>busy</code> flag prevents a second discard during the sequence.</p>
-<p><code>deal_to()</code> counts <strong>accepted transfers</strong>. The <code>0.07</code> staggers their starts by 70 milliseconds. Awaiting the deal waits through those starts, and the last animation can still be running. Use the card's <code>move_completed</code> signal to react to its arrival.</p>
+<p>Use <code>await card.move_to(discard).wait()</code> when the next action depends on <strong>arrival</strong>. A rejected or cancelled move returns <code>false</code>, so the hand gets no replacement. The <code>busy</code> flag prevents a second discard during the sequence.</p>
+<p><code>deal_to()</code> launches the first card immediately and returns a <code>CardTransfer</code>. With a positive stagger such as <code>0.07</code>, remaining cards launch every 70 milliseconds. <code>await deal.wait_launched()</code> resolves once the last card leaves the pile (useful for parallel deals), while <code>await deal.wait()</code> waits until every card has landed. Use the card's <code>move_completed</code> signal to react to individual arrivals.</p>
 
 <h2>Fan out the cards</h2>
 <p>Replace the line assigning <code>hand.shape</code> with this one and run the scene again.</p>
@@ -108,9 +109,7 @@ func _discard(card: Card) -&gt; void:
 <p>By default, an empty draw pile deals zero cards and the hand shrinks. To keep playing, add this block at the start of <code>_deal()</code>, before creating <code>config</code>. In this game, every refill after the opening deal requests exactly one card.</p>
 
 <pre><code class="language-gdscript">if draw_pile.is_empty() and not discard.is_empty():
-    var reset := Card.MoveConfig.new(0.0)
-    reset.face = Card.MoveFace.BACK
-    await discard.move_all_to(draw_pile, reset)
+    discard.move_all_to(draw_pile, 0.0, CardMoveStyle.instant())
     draw_pile.shuffle()
 </code></pre>
 

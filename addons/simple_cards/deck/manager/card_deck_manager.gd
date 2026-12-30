@@ -4,9 +4,10 @@
 ## and provides convenience methods for common operations. For game-specific logic
 ## (solitaire dealing, hand limits, turn structure), extend this class.
 ## [br][br]
-## The manager does [b]not[/b] own or create piles — you add [CardPile] nodes
-## in the scene tree and assign them via exports or code.
-@icon("uid://u56pws80lkxh")
+## You normally add [CardPile] nodes in the scene tree and assign [member starting_pile]
+## via exports or code. If none is assigned when [method setup] runs, a child [CardPile]
+## is created automatically.
+@tool @icon("uid://u56pws80lkxh")
 class_name CardDeckManager extends Node
 
 
@@ -29,7 +30,7 @@ signal card_created(card: Card, resource: CardResource)
 @export var starting_pile: CardPile
 
 ## Face of newly created cards. Defaults to face down.
-@export var starting_face: Card.MoveFace = Card.MoveFace.BACK
+@export var starting_face: CardMoveStyle.Face = CardMoveStyle.Face.BACK
 
 ## If [code]true[/code], calls [method setup] automatically on ready.
 @export var auto_setup: bool = false
@@ -40,7 +41,15 @@ signal card_created(card: Card, resource: CardResource)
 #endregion
 
 
+func _validate_property(property: Dictionary) -> void:
+	if property.name == "starting_face":
+		property.hint = PROPERTY_HINT_ENUM
+		property.hint_string = "Keep:0,Front:1,Back:2"
+
+
 func _ready() -> void:
+	if Engine.is_editor_hint():
+		return
 	if auto_setup:
 		setup.call_deferred()
 
@@ -68,12 +77,14 @@ func setup(source_deck: CardDeck = deck, target_pile: CardPile = starting_pile) 
 
 	starting_pile.clear_and_free()
 
-	var config := Card.MoveConfig.new(0.0)
-	config.face = starting_face
+	var created: Array[Card] = []
 	for card_resource in deck.cards:
-		var card = _create_card(card_resource)
-		card.move_to(starting_pile, config)
-		card_created.emit(card, card_resource)
+		created.append(_create_card(card_resource))
+
+	var style := CardMoveStyle.instant().with_face(starting_face)
+	starting_pile.add_cards(created, -1, 0.0, style)
+	for i in created.size():
+		card_created.emit(created[i], deck.cards[i])
 
 	if shuffle_on_setup:
 		starting_pile.shuffle()

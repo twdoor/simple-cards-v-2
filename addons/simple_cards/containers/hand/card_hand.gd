@@ -294,13 +294,15 @@ func _on_holding_card(card: Card) -> void:
 
 #region Overridable Callbacks
 
-## Called when a card in the hand is clicked. Override to custom behavior.
+## Called when a card in the hand is clicked. Override for custom behavior.
 func _handle_clicked_card(card: Card) -> void: pass
 
-## Called when a card in the hand is dragged. Override to custom behavior.
+## Called when any card starts being dragged ([signal CardGlobal.holding_card]).
+## Check [method CardContainer.has_card] to filter to cards in this hand.
 func _handle_dragged_card(card: Card) -> void: pass
 
-## Called while a cards are reordered. Override to custom behavior.
+## Called after cards finish reordering (on drag drop or [method CardContainer.reorder_card],
+## paired with [signal cards_reordered]). Override for custom behavior.
 func _handle_reordered_cards(cards: Array[Card]) -> void: pass
 
 
@@ -364,13 +366,48 @@ func _sync_card_child_order() -> void:
 		if get_child(i) != desired_children[i]:
 			move_child(desired_children[i], i)
 
+func _check_release_conditions(card: Card) -> bool:
+	return not _is_dragging_stack(card) and not _drag_followers.has(card)
+
+
+func _check_release_group_conditions(group: Array[Card]) -> bool:
+	if _dragged_card != null and not _drag_followers.is_empty():
+		var stack := get_drag_stack()
+		if group.size() == stack.size():
+			var matches := true
+			for card in stack:
+				if not group.has(card):
+					matches = false
+					break
+			if matches:
+				return true
+		return false
+	return super._check_release_group_conditions(group)
+
+
+func _handle_card_reordered(card: Card, old_index: int, new_index: int) -> void:
+	_sync_card_child_order()
+	card_position_changed.emit(card, old_index, new_index)
+	cards_reordered.emit(cards)
+	_handle_reordered_cards(cards)
+
+
+func _update_card_layer_order() -> void:
+	_update_z_indices()
+
+
 func _update_z_indices() -> void:
 	for i in cards.size():
-		if cards[i] == _dragged_card: continue
-		if _drag_followers.has(cards[i]):
-			cards[i].z_index = 900 + _drag_followers.find(cards[i])
+		var card := cards[i]
+		if card == _dragged_card: continue
+		if _drag_followers.has(card):
+			card.z_index = 900 + _drag_followers.find(card)
 			continue
-		cards[i].z_index = i
+		if card._is_in_flight(): continue
+		if _dragged_card == null and card.focused:
+			card.z_index = 900
+			continue
+		card.z_index = i
 
 
 #endregion

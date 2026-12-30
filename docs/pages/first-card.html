@@ -76,10 +76,10 @@ func _ready() -&gt; void:
     var card := Card.new(data)
     add_child(card)
     card.position = Vector2(200, 150)
-    await card.move_to(hand)
+    await card.move_to(hand).wait()
 </code></pre>
 
-<p>The card joins the hand immediately. <code>await card.move_to(hand)</code> returns <code>true</code> when the card reaches its position, even if another card joins during the animation. It returns <code>false</code> if the move is rejected or interrupted. Leave out <code>await</code> to start several moves together.</p>
+<p>The card joins the hand immediately. <code>await card.move_to(hand).wait()</code> returns <code>true</code> when the card reaches its position, even if another card joins during the animation. It returns <code>false</code> if the move is rejected or interrupted. Leave out <code>await ... .wait()</code> for fire-and-forget moves.</p>
 <p>Loaded resources can be shared by multiple cards. If you plan to change data independently per card, duplicate the resource before passing it to <code>Card.new()</code>.</p>
 
 <pre><code class="language-gdscript">var data := preload("res://cards/my_card.tres").duplicate() as MyCardResource

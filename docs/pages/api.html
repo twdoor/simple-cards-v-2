@@ -17,14 +17,25 @@ func _ready() -&gt; void:
 </article>
 
 <article>
-<h3>Card.MoveConfig</h3>
-<p>Controls where a card enters a container, which face it shows and how long the transfer takes.</p>
-<p>Insert a card at the start of a hand. Leave the second argument at <code>-1</code> to append it instead. See <a href="dealing.html">Deal a hand</a> for a staggered deal or <a href="movement.html#animate-a-curved-path">animate a curved path</a>.</p>
+<h3>CardMoveStyle</h3>
+<p>Reusable movement recipe for container transfers and standalone <code>Card.tween_to()</code> motion. Every <code>with_*()</code> helper returns a copy so shared styles and <code>.tres</code> resources stay unchanged.</p>
+<p>Insert a card at the start of a hand face up. Leave the second argument at <code>-1</code> to append it instead. See <a href="dealing.html">Deal a hand</a> for a staggered deal or <a href="movement.html#animate-a-curved-path">animate a curved path</a>.</p>
 
 <pre><code class="language-gdscript">func reveal_first(card: Card, hand: CardHand) -&gt; bool:
-    var move := Card.MoveConfig.new(0.25, 0)
-    move.face = Card.MoveFace.FRONT
-    return await card.move_to(hand, move)
+    var style := CardMoveStyle.timed(0.25).with_face(CardMoveStyle.Face.FRONT).with_arc(40.0)
+    return await card.move_to(hand, 0, style).wait()
+</code></pre>
+</article>
+
+<article>
+<h3>CardTransfer</h3>
+<p>Synchronous handle returned by every container transfer and <code>Card.tween_to()</code>. Inspect <code>ok</code>, <code>cards</code> or <code>count</code> immediately, await <code>wait_launched()</code> for staggered parallel chains, or await <code>wait()</code> when later logic depends on arrival.</p>
+<p>Deal five cards and record them immediately after all launches start, or wait for arrival when needed.</p>
+
+<pre><code class="language-gdscript">func deal_and_wait(pile: CardPile, hand: CardHand) -&gt; bool:
+    var transfer := pile.deal_to(hand, 5, 0.07)
+    print("Launched ", transfer.count, " card immediately")
+    return await transfer.wait()
 </code></pre>
 </article>
 
@@ -127,14 +138,14 @@ func _update_display() -&gt; void:
 
 <article>
 <h3>CardContainer</h3>
-<p>Base class for hands, piles and slots. It owns the order of the cards and checks whether transfers can enter.</p>
+<p>Base class for hands, piles and slots. It owns card order, release/acceptance rules and the unified synchronous transfer engine.</p>
 <p>Move a whole selection together. A failed group transfer leaves both containers unchanged. Use <code>move_cards_to()</code> when partial success is acceptable.</p>
 
 <pre><code class="language-gdscript">func play_run(source: CardContainer, target: CardContainer,
         run: Array[Card]) -&gt; bool:
     if run.is_empty():
         return false
-    return source.move_group_to(run, target)
+    return source.move_group_to(target, run).ok
 </code></pre>
 </article>
 
@@ -160,12 +171,11 @@ func _ready() -&gt; void:
 <article>
 <h3>CardPile</h3>
 <p>A stack of disabled cards. Its last card is on top. Set <code>show_cards</code> to display the stack.</p>
-<p>Deal up to three face-up cards and report how many left the pile. See <a href="dealing.html">Deal a hand</a> to create and refill the pile.</p>
+<p>Deal up to three face-up cards and report how many left the pile immediately. See <a href="dealing.html">Deal a hand</a> to create and refill the pile.</p>
 
-<pre><code class="language-gdscript">func draw_three(pile: CardPile, hand: CardHand) -&gt; int:
-    var move := Card.MoveConfig.new(0.2)
-    move.face = Card.MoveFace.FRONT
-    return await pile.deal_to(hand, 3, move, 0.08)
+<pre><code class="language-gdscript">func draw_three(pile: CardPile, hand: CardHand) -&gt; CardTransfer:
+    var style := CardMoveStyle.face_up(0.2)
+    return pile.deal_to(hand, 3, 0.08, style)
 </code></pre>
 </article>
 
@@ -195,7 +205,7 @@ func _handle_card_dropped_on(_card: Card) -&gt; void:
 
 func _handle_dropped_group(source: CardContainer, group: Array[Card]) -&gt; void:
     if source and target and source != target:
-        source.move_group_to(group, target)
+        source.move_group_to(target, group)
 </code></pre>
 </article>
 </section>

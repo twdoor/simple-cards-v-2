@@ -33,6 +33,8 @@ func _ready() -> void:
 	reset_button.pressed.connect(set_match)
 
 	all_piles = foundations + tableau_piles
+	stock.entry_face = CardMoveStyle.Face.BACK
+	deal_hand.entry_face = CardMoveStyle.Face.FRONT
 
 	for hand in [deal_hand] + all_piles:
 		hand.set_solitaire_signals()
@@ -65,17 +67,12 @@ func _on_stock_clicked() -> void:
 		stock.click_enabled = false
 		var hand_cards := original_order.duplicate()
 		hand_cards.reverse()
-		var recycle_config := Card.MoveConfig.new(.1)
-		recycle_config.face = Card.MoveFace.BACK
-		await deal_hand.move_cards_to(hand_cards, stock, recycle_config, 0.02)
+		await deal_hand.move_cards_to(stock, hand_cards, 0.02, CardMoveStyle.timed(0.1)).wait_launched()
 		stock.click_enabled = true
 		undo_manager.record_recycle(original_order)
 	else:
-		var pre_deal_count := deal_hand.get_card_count()
-		var draw_config := Card.MoveConfig.new()
-		draw_config.face = Card.MoveFace.FRONT
-		stock.deal_to(deal_hand, deal_hand_num, draw_config)
-		undo_manager.record_draw(deal_hand.cards.slice(pre_deal_count))
+		var drawn := stock.deal_to(deal_hand, deal_hand_num)
+		undo_manager.record_draw(drawn.cards)
 
 	if keep_focus and not get_viewport().gui_get_focus_owner():
 		var next_focus: Control = stock.peek_top()
@@ -109,7 +106,7 @@ func set_match() -> void:
 
 	for i in tableau_piles.size():
 		tableau_piles[i].auto_update = false
-		await stock.deal_to(tableau_piles[i], i + 1, Card.MoveConfig.new(0.5), 0.05)
+		await stock.deal_to(tableau_piles[i], i + 1, 0.05, CardMoveStyle.timed(0.5)).wait_launched()
 		tableau_piles[i].auto_update = true
 		tableau_piles[i].apply_rules()
 	stock.click_enabled = true
@@ -137,7 +134,6 @@ func finish_game() -> void:
 	_animate_card_collection()
 
 
-var sine_conf := Card.MoveConfig.new()
 var sine_call := func(card: Card, target_pos: Vector2, dur: float) -> Tween:
 		var start_pos := card.position
 		var travel := target_pos - start_pos
@@ -160,9 +156,7 @@ var sine_call := func(card: Card, target_pos: Vector2, dur: float) -> Tween:
 ## Recursively moves face-up cards into their matching foundations, one at a time.
 ## Tries tableau first, then the deal hand. Stops when nothing can move.
 func _animate_card_collection() -> void:
-
-	sine_conf.duration = 0.3
-	sine_conf.position_callable = sine_call
+	var sine_style := CardMoveStyle.timed(0.3).with_path(sine_call)
 
 	for pile in tableau_piles:
 		if pile.cards.is_empty() or not pile.cards.back().is_front_face:
@@ -171,7 +165,7 @@ func _animate_card_collection() -> void:
 		var card = pile.cards.back()
 		for foundation in foundations:
 			if foundation.can_accept_card(card):
-				if await card.move_to(foundation, sine_conf):
+				if await card.move_to(foundation, -1, sine_style).wait():
 					_animate_card_collection()
 				return
 
@@ -179,7 +173,7 @@ func _animate_card_collection() -> void:
 		var card = deal_hand.cards.back()
 		for foundation in foundations:
 			if foundation.can_accept_card(card):
-				if await card.move_to(foundation, sine_conf):
+				if await card.move_to(foundation, -1, sine_style).wait():
 					_animate_card_collection()
 				return
 

@@ -67,8 +67,12 @@ func _ready() -> void:
 	draw.clicked.connect(_on_pile_clicked.bind(draw))
 	discard.clicked.connect(_on_pile_clicked.bind(discard))
 	preview_hand.hide()
+	draw.entry_face = CardMoveStyle.Face.BACK
+	discard.entry_face = CardMoveStyle.Face.KEEP
+	balatro_hand.entry_face = CardMoveStyle.Face.FRONT
+	played_hand.entry_face = CardMoveStyle.Face.FRONT
 	card_deck_manager.setup()
-	deal()
+	deal.call_deferred()
 
 
 #region Modifier Buttons
@@ -138,7 +142,7 @@ func _on_discard_pressed() -> void:
 
 	var cards_to_discard := balatro_hand.selected.duplicate()
 	balatro_hand.clear_selected()
-	balatro_hand.move_cards_to(cards_to_discard, discard)
+	balatro_hand.move_cards_to(discard, cards_to_discard)
 
 	deal()
 
@@ -154,9 +158,9 @@ func _on_play_button() -> void:
 	balatro_hand.clear_selected()
 
 	if use_stagger_draw:
-		await balatro_hand.move_cards_to(cards_to_play, played_hand, null, stagger_delay)
+		await balatro_hand.move_cards_to(played_hand, cards_to_play, stagger_delay).wait_launched()
 	else:
-		balatro_hand.move_cards_to(cards_to_play, played_hand)
+		balatro_hand.move_cards_to(played_hand, cards_to_play)
 
 	combo_label.show()
 	await combo_label.tween_text(combo_label.handle_combos(played_hand.cards))
@@ -184,24 +188,20 @@ func deal() -> void:
 
 	var pile_size: int = draw.get_card_count()
 	var stagger: float = stagger_delay if use_stagger_draw else 0.0
-	var deal_config := Card.MoveConfig.new()
-	deal_config.face = Card.MoveFace.FRONT
 
 	if pile_size >= to_deal:
-		await draw.deal_to(balatro_hand, to_deal, deal_config, stagger)
+		await draw.deal_to(balatro_hand, to_deal, stagger).wait_launched()
 	else:
 		var overflow := to_deal - pile_size
 		if pile_size > 0:
-			await draw.deal_to(balatro_hand, pile_size, deal_config, stagger)
+			await draw.deal_to(balatro_hand, pile_size, stagger).wait_launched()
 
-		var recycle_config := Card.MoveConfig.new(0)
-		recycle_config.face = Card.MoveFace.BACK
-		await discard.move_all_to(draw, recycle_config)
+		discard.move_all_to(draw, 0.0, CardMoveStyle.instant())
 		draw.shuffle()
 
 		var new_pile_size := draw.get_card_count()
 		if new_pile_size > 0:
-			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), deal_config, stagger)
+			await draw.deal_to(balatro_hand, mini(overflow, new_pile_size), stagger).wait_launched()
 
 	draw_finished.emit()
 
@@ -318,13 +318,15 @@ func _update_pile_preview_hand(cards: Array[Card]) -> void:
 
 	preview_hand.clear_and_free()
 
+	var proxies: Array[Card] = []
 	for child in cards:
 		if child is Card:
 			var card_proxy: Card = Card.new(child.card_data)
 			card_proxy.name = child.name + "_preview"
 			card_proxy.set_meta("source_card", child)
-			card_proxy.move_to(preview_hand, Card.MoveConfig.new(0))
+			proxies.append(card_proxy)
 
+	preview_hand.add_cards(proxies, -1, 0.0, CardMoveStyle.instant())
 	_sort_preview(preview_hand)
 
 

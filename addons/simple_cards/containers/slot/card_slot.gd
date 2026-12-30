@@ -12,7 +12,7 @@ class_name CardSlot extends CardContainer
 signal card_entered(card: Card)
 ## Emitted when a held card stops hovering over this slot.
 signal card_exited(card: Card)
-## Emitted when a card is dropped on this slot.
+## Emitted when a dragged card is dropped on and accepted by this slot (including self-drops and swaps).
 signal card_dropped_on(card: Card)
 ## Emitted when the slot's locked state changes.
 signal slot_lock_changed(is_locked: bool)
@@ -32,7 +32,8 @@ signal card_abandoned(card: Card)
 
 #region Exports
 
-## When true, prevents cards from being dragged out of or placed into this slot.
+## When true, blocks both drag-and-drop and programmatic transfers into and out of this slot
+## via [method can_accept_card] and [method CardContainer.can_release_card].
 @export var slot_locked: bool = false:
 	set(value):
 		if slot_locked == value:
@@ -69,9 +70,13 @@ func _clamp_max_cards(_value: int) -> int:
 	return 1
 
 
-func _container_ready() -> void:
+func _init() -> void:
 	max_cards = 1
 	card_move_duration = 0.15
+
+
+func _container_ready() -> void:
+	max_cards = 1
 
 	CardGlobal.holding_card.connect(_on_card_held)
 	CardGlobal.dropped_card.connect(_on_card_dropped)
@@ -125,58 +130,24 @@ func get_card() -> Card:
 	return get_card_at(-1)
 
 
-## Swaps cards between this slot and another slot. Returns [code]true[/code] if successful.
-## Fails if either slot is locked or empty.
-func swap_with(other_slot: CardSlot) -> bool:
-	if not is_instance_valid(other_slot) or other_slot == self: return false
-	if slot_locked or other_slot.slot_locked: return false
-	if is_empty() or other_slot.is_empty(): return false
+## Swaps cards between this slot and another slot synchronously.
+## Fails if either slot is locked, empty, or rejects the incoming card.
+func swap_with(other_slot: CardSlot, style: CardMoveStyle = null) -> CardTransfer:
+	if not is_instance_valid(other_slot) or other_slot == self:
+		return CardTransfer._rejected()
+	if slot_locked or other_slot.slot_locked:
+		return CardTransfer._rejected()
+	if is_empty() or other_slot.is_empty():
+		return CardTransfer._rejected()
 
-	var this_card = cards[0]
-	var other_card = other_slot.cards[0]
+	var this_card := cards[0]
+	var other_card := other_slot.cards[0]
+	if not can_release_card(this_card) or not other_slot.can_release_card(other_card):
+		return CardTransfer._rejected()
 	if not _check_conditions(other_card) or not other_slot._check_conditions(this_card):
-		return false
-	var this_global = this_card.global_position
-	var other_global = other_card.global_position
+		return CardTransfer._rejected()
 
-	_suppress_auto_remove = true
-	other_slot._suppress_auto_remove = true
-
-	_raw_unregister(this_card)
-	other_slot._raw_unregister(other_card)
-
-	this_card._reparent_to(other_slot)
-	other_card._reparent_to(self)
-
-	_raw_register(other_card)
-	_compute_layout()
-	other_slot._raw_register(this_card)
-	other_slot._compute_layout()
-
-	_suppress_auto_remove = false
-	other_slot._suppress_auto_remove = false
-
-	other_card.kill_all_tweens()
-	other_card.global_position = other_global
-	_settle_card(other_card, card_move_duration)
-
-	this_card.kill_all_tweens()
-	this_card.global_position = this_global
-	other_slot._settle_card(this_card, other_slot.card_move_duration)
-
-	_handle_card_removed(this_card, 0)
-	card_removed.emit(this_card, 0)
-	_handle_card_added(other_card, 0)
-	card_added.emit(other_card, 0)
-	other_slot._handle_card_removed(other_card, 0)
-	other_slot.card_removed.emit(other_card, 0)
-	other_slot._handle_card_added(this_card, 0)
-	other_slot.card_added.emit(this_card, 0)
-	slot_swapped.emit(this_card, other_card)
-	_handle_slot_swapped(this_card, other_card)
-	other_slot.slot_swapped.emit(other_card, this_card)
-	other_slot._handle_slot_swapped(other_card, this_card)
-	return true
+	return _execute_swap(other_card, other_slot, style, true)
 
 #endregion
 
@@ -197,6 +168,10 @@ func can_accept_card(card: Card) -> bool:
 func _check_conditions(card: Card) -> bool:
 	return true
 
+
+func _check_release_conditions(_card: Card) -> bool:
+	return not slot_locked
+
 #endregion
 
 
@@ -209,12 +184,6 @@ func get_card_target_position(card: Card) -> Vector2:
 
 func get_card_target_rotation(_card: Card) -> float:
 	return 0.0
-
-
-## Also resets scale when settling (cards may be scaled from drag/focus).
-func _settle_card(card: Card, duration: float) -> void:
-	super._settle_card(card, duration)
-	card.tween_scale(Vector2.ONE, duration)
 
 #endregion
 
@@ -288,19 +257,22 @@ func _handle_drop(incoming: Card) -> void:
 		return
 
 	if cards.is_empty():
-		incoming.move_to(self)
+		if source is CardContainer and not source.can_release_card(incoming):
+			_reject_card(incoming, "source_rejected")
+			_return_to_source(incoming)
+			return
+		add_card(incoming)
 		card_dropped_on.emit(incoming)
 		_handle_card_dropped_on(incoming)
 		return
 
 	if allow_swap:
 		if source is CardContainer:
-			var source_locked: bool = source is CardSlot and source.slot_locked
-			if source_locked or not source._check_conditions(cards[0]):
+			if not source.can_release_card(incoming) or not source._check_conditions(cards[0]):
 				_reject_card(incoming, "source_rejected")
 				_return_to_source(incoming)
 				return
-		_swap_cards(incoming, source)
+		_execute_swap(incoming, source, null, false)
 		card_dropped_on.emit(incoming)
 		_handle_card_dropped_on(incoming)
 		return
@@ -309,60 +281,127 @@ func _handle_drop(incoming: Card) -> void:
 	_return_to_source(incoming)
 
 
-## Swaps the incoming card with the current occupant.
-## The old card goes to the incoming card's source container.
-func _swap_cards(incoming: Card, source: Node) -> void:
-	var old_card = cards[0]
-	var old_global = old_card.global_position
-	var incoming_global = incoming.global_position
+func _execute_swap(incoming: Card, source: Node, style: CardMoveStyle, emit_source_swapped: bool) -> CardTransfer:
+	var old_card := cards[0]
+	var source_container := source as CardContainer
 	var source_index := -1
-	if source is CardContainer:
-		source_index = source.get_card_index(incoming)
+	if source_container:
+		source_index = source_container.get_card_index(incoming)
+
+	var target_style := CardMoveStyle._resolve(style, self)
+	var source_style := CardMoveStyle._resolve(style, source_container) if source_container else target_style
+
+	var old_center := old_card.get_global_transform() * old_card.pivot_offset
+	var old_rot := old_card._get_global_rotation_degrees()
+	var old_scale := old_card.scale
+	var incoming_center := incoming.get_global_transform() * incoming.pivot_offset
+	var incoming_rot := incoming._get_global_rotation_degrees()
+	var incoming_scale := incoming.scale
+
+	_stop_card_idle(old_card)
+	if source_container:
+		source_container._stop_card_idle(incoming)
 
 	_suppress_auto_remove = true
-	if source is CardContainer:
-		source._suppress_auto_remove = true
+	if source_container:
+		source_container._suppress_auto_remove = true
 
 	_raw_unregister(old_card)
-	if source is CardContainer:
-		source._raw_unregister(incoming)
+	if source_container:
+		source_container._raw_unregister(incoming)
 
 	incoming._reparent_to(self)
+	incoming._apply_move_face(target_style.face)
 	old_card._reparent_to(source)
+	if source_container:
+		old_card._apply_move_face(source_style.face)
 
 	_raw_register(incoming)
-	_compute_layout()
+	if source_container:
+		source_container._raw_register(old_card, source_index)
 
-	if source is CardContainer:
-		source._raw_register(old_card, source_index)
-		source._compute_layout()
-		source._suppress_auto_remove = false
-		for c in source.cards:
-			if c.holding: continue
-			source._settle_card(c, source.card_move_duration)
+	incoming._set_global_rotation_degrees(incoming_rot)
+	incoming.scale = incoming_scale
+	incoming.global_position = incoming_center - incoming.get_global_transform().basis_xform(incoming.pivot_offset)
+	old_card._set_global_rotation_degrees(old_rot)
+	old_card.scale = old_scale
+	old_card.global_position = old_center - old_card.get_global_transform().basis_xform(old_card.pivot_offset)
 
 	_suppress_auto_remove = false
+	if source_container:
+		source_container._suppress_auto_remove = false
 
-	old_card.kill_all_tweens()
-	old_card.global_position = old_global
-	incoming.kill_all_tweens()
-	incoming.global_position = incoming_global
+	_compute_layout()
+	_update_card_layer_order()
+	if source_container:
+		source_container._compute_layout()
+		for c in source_container.cards:
+			if c == old_card or c.holding:
+				continue
+			source_container._settle_card(c, source_style.duration)
+		source_container._update_card_layer_order()
 
-	_settle_card(incoming, card_move_duration)
-	if source is CardContainer:
-		source._settle_card(old_card, source.card_move_duration)
-
+	# Emit signals after both containers have committed state.
 	_handle_card_removed(old_card, 0)
 	card_removed.emit(old_card, 0)
 	_handle_card_added(incoming, 0)
 	card_added.emit(incoming, 0)
-	if source is CardContainer:
-		source._handle_card_removed(incoming, source_index)
-		source.card_removed.emit(incoming, source_index)
-		source._handle_card_added(old_card, source_index)
-		source.card_added.emit(old_card, source_index)
+	if source_container:
+		source_container._handle_card_removed(incoming, source_index)
+		source_container.card_removed.emit(incoming, source_index)
+		source_container._handle_card_added(old_card, source_index)
+		source_container.card_added.emit(old_card, source_index)
 	slot_swapped.emit(old_card, incoming)
 	_handle_slot_swapped(old_card, incoming)
+	if emit_source_swapped and source_container is CardSlot:
+		var other_slot := source_container as CardSlot
+		other_slot.slot_swapped.emit(incoming, old_card)
+		other_slot._handle_slot_swapped(incoming, old_card)
+
+	var transfer := CardTransfer.new()
+	transfer.ok = true
+	transfer.cards.append(incoming)
+	transfer.cards.append(old_card)
+
+	if is_instance_valid(incoming) and incoming.get_parent() == self and has_card(incoming):
+		var in_boost := target_style.flight_z_boost if target_style.flight_z_boost > 0 else 0
+		var in_move := incoming._get_motion().begin_move(target_style, self, in_boost)
+		transfer._attach_move(in_move)
+		incoming._get_motion().apply_container_motion(
+			self,
+			get_card_target_position(incoming),
+			get_card_target_rotation(incoming),
+			target_style.duration,
+			target_style,
+			0.0,
+			false,
+			in_boost
+		)
+		incoming._queue_interaction_state_sync()
+		_start_card_idle(incoming, target_style.duration)
+	else:
+		transfer._mark_interrupted()
+
+	if source_container and is_instance_valid(old_card) and old_card.get_parent() == source_container and source_container.has_card(old_card):
+		var out_boost := (source_style.flight_z_boost + 1) if source_style.flight_z_boost > 0 else 0
+		var out_move := old_card._get_motion().begin_move(source_style, source_container, out_boost)
+		transfer._attach_move(out_move)
+		old_card._get_motion().apply_container_motion(
+			source_container,
+			source_container.get_card_target_position(old_card),
+			source_container.get_card_target_rotation(old_card),
+			source_style.duration,
+			source_style,
+			0.0,
+			false,
+			out_boost
+		)
+		old_card._queue_interaction_state_sync()
+		source_container._start_card_idle(old_card, source_style.duration)
+
+	transfer._mark_launched(true)
+	transfer._seal(true)
+	return transfer
 
 
 func _reject_card(card: Card, reason: String) -> void:
@@ -389,9 +428,8 @@ func _force_return_card(card: Card) -> void:
 func _abandon_card(card: Card) -> void:
 	if !card: return
 	var target = abandon_reparent_target if abandon_reparent_target else get_parent()
-	if target and card.get_parent() == self:
-		card.kill_all_tweens()
-		card.reparent(target, true)
+	if not remove_card(card, target):
+		return
 	card.rotation = 0.0
 	card.scale = Vector2.ONE
 	card_abandoned.emit(card)
@@ -429,31 +467,40 @@ func _on_mouse_exited() -> void:
 
 #region Overridable Callbacks
 
-## Called after a card occupies the slot. Override for custom behavior.
+## Called when a held card starts hovering over this slot (paired with [signal card_entered]).
+## Override for custom behavior such as drop highlights; use [method CardContainer._handle_card_added] for cards entering the slot.
 func _handle_card_entered(card: Card) -> void: pass
 
-## Called after a card leaves the slot. Override for custom behavior.
+## Called when a held card stops hovering over this slot (paired with [signal card_exited]).
+## Override for custom behavior; use [method CardContainer._handle_card_removed] for cards leaving the slot.
 func _handle_card_exited(card: Card) -> void: pass
 
-## Called after a card is dropped. Override for custom behavior.
+## Called after a dragged card is dropped on and accepted by this slot (paired with [signal card_dropped_on]).
+## Override for custom behavior.
 func _handle_card_dropped_on(card: Card) -> void: pass
 
-## Called after the lock state changes. Override for custom behavior.
+## Called after the slot's lock state changes (paired with [signal slot_lock_changed]).
+## Override for custom behavior.
 func _handle_slot_lock_changed(is_locked: bool) -> void: pass
 
-## Called after the mouse entered the slot. Override for custom behavior.
+## Called when the mouse enters the slot area (paired with [signal slot_hovered]).
+## Override for custom behavior.
 func _handle_slot_hovered() -> void: pass
 
-## Called after the mouse exited the slot. Override for custom behavior.
+## Called when the mouse exits the slot area (paired with [signal slot_unhovered]).
+## Override for custom behavior.
 func _handle_slot_unhovered() -> void: pass
 
-## Called after the card is swapped. Override for custom behavior.
+## Called after cards are swapped (paired with [signal slot_swapped]).
+## Override for custom behavior.
 func _handle_slot_swapped(old_card: Card, new_card: Card) -> void: pass
 
-## Called if the card is rejected. Override for custom behavior.
+## Called when a drop is rejected (paired with [signal card_rejected]).
+## Override for custom behavior.
 func _handle_card_rejected(card: Card, reason: String) -> void: pass
 
-## Called if the card is abandoned. Override for custom behavior.
+## Called after a card is abandoned to empty space (paired with [signal card_abandoned]).
+## Override for custom behavior.
 func _handle_card_abandoned(card: Card) -> void: pass
 
 #endregion

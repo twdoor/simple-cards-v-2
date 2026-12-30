@@ -351,11 +351,10 @@ func _macau() -> void:
 		# Give the client a legal play regardless of the initial shuffle.
 		var hand: CardContainer = game._hand_for_peer(game.player_peer_ids[1])
 		var first := hand.get_card_at(0)
-		var config := Card.MoveConfig.new(0)
-		config.face = Card.MoveFace.FRONT
+		var style := CardMoveStyle.face_up(0.0)
 		for candidate in game.draw_pile.get_cards():
 			if candidate.card_data.card_suit == first.card_data.card_suit:
-				candidate.move_to(game.play_pile, config)
+				candidate.move_to(game.play_pile, -1, style)
 				break
 		game.draw_button.pressed.emit()
 		check(game.hand_counts == [6, 5], "Macau draw did not update the host hand")

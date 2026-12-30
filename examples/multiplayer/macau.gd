@@ -58,6 +58,8 @@ var _hands: Dictionary[int, CardContainer] = {}
 func _ready() -> void:
 	draw_pile.show_cards = true
 	play_pile.show_cards = true
+	draw_pile.entry_face = CardMoveStyle.Face.BACK
+	play_pile.entry_face = CardMoveStyle.Face.FRONT
 	player_hand.enable_reordering = false
 	_hands[HOST_PEER_ID] = player_hand
 	host_button.pressed.connect(_host_game)
@@ -111,10 +113,8 @@ func _start_match() -> void:
 
 	_clear_table()
 	deck_manager.setup(_build_macau_deck(player_peer_ids.size()), draw_pile)
-	await _deal_starting_hands()
-	var discard_config := Card.MoveConfig.new(DEAL_DURATION)
-	discard_config.face = Card.MoveFace.FRONT
-	await draw_pile.deal_to(play_pile, 1, discard_config)
+	_deal_starting_hands()
+	draw_pile.deal_to(play_pile, 1, 0.0, CardMoveStyle.timed(DEAL_DURATION))
 
 	phase = Phase.PLAYING
 	current_turn_index = 0
@@ -141,13 +141,12 @@ func _build_macau_deck(player_count: int) -> CardDeck:
 
 
 func _deal_starting_hands() -> void:
-	var config := Card.MoveConfig.new(DEAL_DURATION)
-	config.face = Card.MoveFace.FRONT
+	var style := CardMoveStyle.face_up(DEAL_DURATION)
 	for _round_index in STARTING_HAND_SIZE:
 		for peer_id in player_peer_ids:
 			var hand := _hand_for_peer(peer_id)
 			if hand:
-				await draw_pile.deal_to(hand, 1, config)
+				draw_pile.deal_to(hand, 1, .25, style)
 
 
 func _clear_table() -> void:
@@ -193,7 +192,7 @@ func _play_card_on_host(card_id: StringName, peer_id: int) -> void:
 		_broadcast_game_state("That card cannot be played.")
 		return
 
-	card.move_to(play_pile, Card.MoveConfig.new(PLAY_DURATION))
+	card.move_to(play_pile, -1, CardMoveStyle.timed(PLAY_DURATION))
 	var message := _apply_play_effect(card, peer_id)
 	if hand.is_empty():
 		phase = Phase.GAME_OVER
@@ -272,7 +271,7 @@ func _draw_for_player_on_host(peer_id: int) -> void:
 
 	var requested := draw_amount if draw_active else 1
 	var was_penalty := draw_active
-	var drawn := await _draw_cards_for_peer(peer_id, requested)
+	var drawn := _draw_cards_for_peer(peer_id, requested)
 
 	if was_penalty:
 		draw_active = false
@@ -302,16 +301,14 @@ func _draw_cards_for_peer(peer_id: int, count: int) -> int:
 	if not hand:
 		return 0
 
-	var config := Card.MoveConfig.new(DRAW_DURATION)
-	config.face = Card.MoveFace.FRONT
+	var style := CardMoveStyle.face_up(DRAW_DURATION)
 	var drawn := 0
 	for _i in count:
 		if draw_pile.is_empty():
-			await _refill_draw_pile_from_discard()
+			_refill_draw_pile_from_discard()
 		if draw_pile.is_empty():
 			break
-		await draw_pile.deal_to(hand, 1, config)
-		drawn += 1
+		drawn += draw_pile.deal_to(hand, 1, 0.0, style).count
 
 	return drawn
 
@@ -326,9 +323,7 @@ func _refill_draw_pile_from_discard() -> void:
 		if card != top_card:
 			refill_cards.append(card)
 
-	var config := Card.MoveConfig.new(DISCARD_REFILL_DURATION)
-	config.face = Card.MoveFace.BACK
-	await play_pile.move_cards_to(refill_cards, draw_pile, config, 0.0, true)
+	play_pile.move_cards_to(draw_pile, refill_cards, 0.0, CardMoveStyle.timed(DISCARD_REFILL_DURATION))
 	draw_pile.shuffle()
 
 

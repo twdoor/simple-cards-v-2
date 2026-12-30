@@ -1,7 +1,8 @@
 ## Base class for card containers.
 ##
-## Manages an internal [code]cards[/code] array, layout computation via [ContainerShape],
-## and provides the registration interface used by [method Card.move_to].
+## Owns the internal [code]cards[/code] array, layout computation via [ContainerShape],
+## and the unified synchronous transfer engine used by all container and [method Card.move_to]
+## operations.
 ## [br][br]
 ## Subclass [CardHand], [CardPile], or [CardSlot] for specific behavior.
 ## For custom containers, extend this class and override the virtual callbacks.
@@ -55,6 +56,13 @@ signal container_full()
 ## Default tween duration for cards settling into position.
 @export var card_move_duration: float = 0.3
 
+## Default face applied to cards entering this container when the transfer style
+## leaves [member CardMoveStyle.face] at [constant CardMoveStyle.Face.DEFAULT].
+@export var entry_face: CardMoveStyle.Face = CardMoveStyle.Face.KEEP
+
+## Optional default motion style applied to transfers into this container and rearrangements.
+@export var move_style: CardMoveStyle = null
+
 ## If [code]false[/code], all cards in this container have keyboard/controller focus disabled
 ## (via [constant Control.FOCUS_BEHAVIOR_DISABLED]). Mouse interaction and dragging are
 ## unaffected. Useful for piles or stacked containers where directional focus makes no sense.
@@ -98,8 +106,9 @@ signal container_full()
 #endregion
 
 
-## Internal card array. [b]Read-only[/b] — use [method Card.move_to] to add cards,
-## [method get_cards] for a safe copy, or the query methods to inspect.
+## Internal card array. [b]Read-only[/b] — use container transfer methods or
+## [method Card.move_to] to move cards, [method get_cards] for a safe copy, or
+## the query methods to inspect.
 ## [br]Direct mutation (append, insert, erase) bypasses registration and will
 ## cause layout, signal, and state tracking bugs.
 var cards: Array[Card] = []
@@ -149,6 +158,9 @@ func _validate_property(property: Dictionary) -> void:
 		var options: String = ",".join(LayoutID.get_all())
 		property.hint = PROPERTY_HINT_ENUM
 		property.hint_string = options
+	elif property.name == "entry_face":
+		property.hint = PROPERTY_HINT_ENUM
+		property.hint_string = "Keep:0,Front:1,Back:2"
 
 
 #region Queries
@@ -200,7 +212,7 @@ func get_remaining_space() -> int:
 #endregion
 
 
-#region Registration — called by Card.move_to
+#region Transfers & Registration
 
 ## Returns [code]true[/code] if this container would accept the card.
 func can_accept_card(card: Card) -> bool:
@@ -209,7 +221,7 @@ func can_accept_card(card: Card) -> bool:
 	return _check_conditions(card)
 
 
-## Checks whether the entire group can be appended in the supplied order.
+## Checks whether the entire group can be inserted in the supplied order.
 func can_accept_group(group: Array[Card]) -> bool:
 	if group.is_empty() or (max_cards >= 0 and cards.size() + group.size() > max_cards):
 		return false
@@ -221,72 +233,477 @@ func can_accept_group(group: Array[Card]) -> bool:
 	return _check_group_conditions(group)
 
 
-## Appends a group as one local move. Rejection leaves both containers unchanged.
-func move_group_to(group: Array[Card], target: CardContainer) -> bool:
-	if not is_instance_valid(target) or target == self:
+## Returns [code]true[/code] if this container permits [param card] to leave.
+func can_release_card(card: Card) -> bool:
+	if not is_instance_valid(card) or not has_card(card):
 		return false
+	return _check_release_conditions(card)
 
-	var moved: Array[Card] = group.duplicate()
-	var source_indices: Array[int] = []
-	for card in moved:
-		var index := get_card_index(card)
-		if index < 0 or index in source_indices or card.get_parent() != self:
+
+## Returns [code]true[/code] if this container permits [param group] to leave together.
+func can_release_group(group: Array[Card]) -> bool:
+	if group.is_empty():
+		return false
+	var seen: Dictionary[Card, bool] = {}
+	for card in group:
+		if not is_instance_valid(card) or seen.has(card) or not has_card(card):
 			return false
-		source_indices.append(index)
+		seen[card] = true
+	return _check_release_group_conditions(group)
 
-	if not target.can_accept_group(moved):
-		return false
 
-	var target_start := target.get_card_count()
+## Adds [param card] (standalone or from another container) synchronously.
+## Ownership and layout commit immediately before returning the [CardTransfer] handle.
+func add_card(card: Card, index: int = -1, style: CardMoveStyle = null) -> CardTransfer:
+	if not is_instance_valid(card):
+		return CardTransfer._rejected()
+	return _commit_transfer([card], index, 0.0, style, true, true)
+
+
+## Adds [param card_array] synchronously using best-effort filtering.
+## Rejected cards are skipped. Order is preserved when inserting at [param index] >= 0.
+## Positive [param stagger] launches the first card immediately and schedules the rest.
+func add_cards(
+	card_array: Array[Card], index: int = -1, stagger: float = 0.0, style: CardMoveStyle = null
+) -> CardTransfer:
+	var list := card_array.duplicate()
+	if stagger > 0.0 and list.size() > 1:
+		return _start_staggered_transfer(list, index, stagger, style, false)
+	return _commit_transfer(list, index, 0.0, style, false, false)
+
+
+## Adds [param group] atomically in the supplied order.
+## Rejection leaves both source and target containers unchanged.
+func add_group(group: Array[Card], index: int = -1, style: CardMoveStyle = null) -> CardTransfer:
+	return _commit_transfer(group.duplicate(), index, 0.0, style, true, true)
+
+
+## Takes up to the top [param count] cards and moves them to [param target] synchronously.
+## Stops at the first rejected card. Positive [param stagger] launches the first card
+## immediately and schedules each remaining card [param stagger] seconds apart.
+func deal_to(
+	target: CardContainer, count: int, stagger: float = 0.0, style: CardMoveStyle = null
+) -> CardTransfer:
+	if count <= 0 or cards.is_empty() or not is_instance_valid(target) or target == self:
+		return CardTransfer._rejected()
+	var to_deal := cards.slice(-mini(count, cards.size()))
+	to_deal.reverse()
+	if stagger > 0.0 and to_deal.size() > 1:
+		return target._start_staggered_transfer(to_deal, -1, stagger, style, true, self)
+	return target._commit_transfer(to_deal, -1, 0.0, style, false, true)
+
+
+## Moves [param card_array] from this container to [param target] synchronously.
+## Skips cards not in this container or rejected by either side.
+func move_cards_to(
+	target: CardContainer, card_array: Array[Card], stagger: float = 0.0, style: CardMoveStyle = null
+) -> CardTransfer:
+	if not is_instance_valid(target) or target == self:
+		return CardTransfer._rejected()
+	var owned: Array[Card] = []
+	for card in card_array:
+		if is_instance_valid(card) and has_card(card) and card.get_parent() == self:
+			owned.append(card)
+	if stagger > 0.0 and owned.size() > 1:
+		return target._start_staggered_transfer(owned, -1, stagger, style, false, self)
+	return target._commit_transfer(owned, -1, 0.0, style, false, false)
+
+
+## Moves [param group] atomically from this container to [param target].
+## Rejection leaves both containers unchanged.
+func move_group_to(
+	target: CardContainer, group: Array[Card], index: int = -1, style: CardMoveStyle = null
+) -> CardTransfer:
+	if not is_instance_valid(target) or target == self or group.is_empty():
+		return CardTransfer._rejected()
+	var moved: Array[Card] = group.duplicate()
+	var seen: Dictionary[Card, bool] = {}
 	for card in moved:
-		_stop_card_idle(card)
-		_raw_unregister(card)
-		card._reparent_to(target)
-		target._raw_register(card)
+		if not is_instance_valid(card) or seen.has(card) or not has_card(card) or card.get_parent() != self:
+			return CardTransfer._rejected()
+		seen[card] = true
+	return target._commit_transfer(moved, index, 0.0, style, true, true)
 
-	arrange()
-	target.arrange()
-	for i in moved.size():
-		var card: Card = moved[i]
-		_handle_card_removed(card, source_indices[i])
-		card_removed.emit(card, source_indices[i])
-		target._handle_card_added(card, target_start + i)
-		target.card_added.emit(card, target_start + i)
-	if is_empty():
+
+## Moves all cards from this container to [param target] synchronously.
+func move_all_to(target: CardContainer, stagger: float = 0.0, style: CardMoveStyle = null) -> CardTransfer:
+	return move_cards_to(target, cards.duplicate(), stagger, style)
+
+
+## Reorders [param card] within this container and animates affected cards.
+func reorder_card(card: Card, new_index: int, style: CardMoveStyle = null) -> CardTransfer:
+	if not is_inside_tree() or not is_instance_valid(card) or not has_card(card):
+		return CardTransfer._rejected()
+	var old_index := get_card_index(card)
+	var target_index := clampi(new_index, 0, cards.size() - 1) if new_index >= 0 else cards.size() - 1
+	var transfer := CardTransfer.new()
+	transfer.ok = true
+	transfer.cards.append(card)
+	if old_index == target_index:
+		transfer._mark_launched(true)
+		transfer._seal(true)
+		return transfer
+
+	var resolved := CardMoveStyle._resolve(style, self)
+	cards.remove_at(old_index)
+	cards.insert(target_index, card)
+	_compute_layout()
+	for other in cards:
+		if other == card or other.holding:
+			continue
+		_settle_card(other, resolved.duration)
+	_handle_card_reordered(card, old_index, target_index)
+	var z_boost := resolved.flight_z_boost if resolved.flight_z_boost > 0 else 0
+	var move := card._get_motion().begin_move(resolved, self, z_boost)
+	transfer._attach_move(move)
+	card._get_motion().apply_container_motion(
+		self,
+		get_card_target_position(card),
+		get_card_target_rotation(card),
+		resolved.duration,
+		resolved,
+		0.0,
+		false,
+		z_boost
+	)
+	_update_card_layer_order()
+	card._queue_interaction_state_sync()
+	transfer._mark_launched(true)
+	transfer._seal(true)
+	return transfer
+
+
+## Cleanly detaches [param card] from this container into a standalone node.
+## Reparents to [param reparent_to] when valid, otherwise to this container's parent.
+func remove_card(card: Card, reparent_to: Node = null) -> bool:
+	if not is_instance_valid(card) or not has_card(card) or not can_release_card(card):
+		return false
+	var index := get_card_index(card)
+	var dest: Node = reparent_to if is_instance_valid(reparent_to) else get_parent()
+
+	_stop_card_idle(card)
+	_suppress_auto_remove = true
+	_raw_unregister(card)
+	if dest:
+		card._reparent_to(dest)
+	else:
+		card.kill_all_tweens()
+		remove_child(card)
+	_suppress_auto_remove = false
+
+	_compute_layout()
+	for c in cards:
+		if c.holding:
+			continue
+		_settle_card(c, card_move_duration)
+	_update_card_layer_order()
+
+	_handle_card_removed(card, index)
+	card_removed.emit(card, index)
+	if cards.is_empty():
 		container_empty.emit()
 		_handle_container_empty()
-	if target.is_full():
-		target.container_full.emit()
-		target._handle_container_full()
-	target._schedule_idle_restart(target.card_move_duration)
 	return true
 
 
-## Registers a card in internal state. Does NOT reparent or animate the card.
-## [br]Computes layout and settles existing cards (unless in batch mode).
-func _register_card(card: Card, index: int = -1, defer_layout: bool = false) -> void:
-	if index < 0 or index > cards.size():
-		index = cards.size()
-	_raw_register(card, index)
+func _start_staggered_transfer(
+	candidates: Array[Card],
+	index: int,
+	stagger: float,
+	style: CardMoveStyle,
+	stop_on_rejection: bool,
+	required_source: CardContainer = null
+) -> CardTransfer:
+	if not is_inside_tree() or candidates.is_empty():
+		return CardTransfer._rejected()
 
-	if not defer_layout:
-		_compute_layout()
+	var resolved := CardMoveStyle._resolve(style, self)
+	var transfer := CardTransfer.new()
+	var state := {
+		"next_idx": 0,
+		"insert_at": index,
+		"launched_count": 0,
+		"stopped": false,
+		"tween": null,
+		"cleanup": Callable(),
+	}
 
-		for c in cards:
-			if c == card: continue
-			if c.holding: continue
-			_settle_card(c, card_move_duration)
+	_step_stagger(candidates, state, resolved, transfer, stop_on_rejection, required_source)
+	if transfer.cards.is_empty():
+		return CardTransfer._rejected()
+	if state.stopped or state.next_idx >= candidates.size():
+		transfer._mark_launched(true)
+		transfer._seal(true)
+		return transfer
 
-		_start_card_idle(card, card_move_duration)
+	var cleanup := func() -> void:
+		if state.stopped:
+			return
+		state.stopped = true
+		var active_tween := state.tween as Tween
+		state.tween = null
+		if active_tween:
+			active_tween.kill()
+		transfer._mark_interrupted()
+		transfer._mark_launched(false)
+		transfer._seal(false)
+	state.cleanup = cleanup
+	tree_exiting.connect(cleanup, CONNECT_ONE_SHOT)
 
-	_handle_card_added(card, index)
-	card_added.emit(card, index)
+	_schedule_next_stagger_tick(candidates, state, stagger, resolved, transfer, stop_on_rejection, required_source)
+	return transfer
+
+
+func _step_stagger(
+	candidates: Array[Card],
+	state: Dictionary,
+	resolved: CardMoveStyle,
+	transfer: CardTransfer,
+	stop_on_rejection: bool,
+	required_source: CardContainer
+) -> bool:
+	while state.next_idx < candidates.size():
+		var card: Card = candidates[state.next_idx]
+		state.next_idx += 1
+		if not is_instance_valid(card) or (
+			required_source != null
+			and (not is_instance_valid(required_source) or not required_source.has_card(card) or card.get_parent() != required_source)
+		):
+			if stop_on_rejection:
+				state.stopped = true
+				return false
+			continue
+		var before := transfer.count
+		_commit_transfer([card], state.insert_at, 0.0, resolved, false, true, transfer, state.launched_count)
+		if transfer.count > before:
+			if state.insert_at >= 0:
+				state.insert_at += 1
+			state.launched_count += 1
+			return true
+		if stop_on_rejection:
+			state.stopped = true
+			return false
+	return false
+
+
+func _schedule_next_stagger_tick(
+	candidates: Array[Card],
+	state: Dictionary,
+	stagger: float,
+	resolved: CardMoveStyle,
+	transfer: CardTransfer,
+	stop_on_rejection: bool,
+	required_source: CardContainer
+) -> void:
+	var tick_tween := create_tween()
+	state.tween = tick_tween
+	tick_tween.tween_interval(stagger)
+	tick_tween.finished.connect(func() -> void:
+		state.tween = null
+		if state.stopped:
+			return
+		if not is_inside_tree():
+			var cleanup_cb: Callable = state.cleanup
+			if cleanup_cb.is_valid():
+				cleanup_cb.call()
+			return
+		_step_stagger(candidates, state, resolved, transfer, stop_on_rejection, required_source)
+		if not state.stopped and state.next_idx < candidates.size():
+			_schedule_next_stagger_tick(candidates, state, stagger, resolved, transfer, stop_on_rejection, required_source)
+		else:
+			state.stopped = true
+			var cleanup_cb: Callable = state.cleanup
+			if cleanup_cb.is_valid() and tree_exiting.is_connected(cleanup_cb):
+				tree_exiting.disconnect(cleanup_cb)
+			transfer._mark_launched(false)
+			transfer._seal(false)
+	, CONNECT_ONE_SHOT)
+
+
+func _commit_transfer(
+	candidates: Array[Card],
+	index: int,
+	stagger: float,
+	style: CardMoveStyle,
+	atomic: bool,
+	stop_on_rejection: bool,
+	external_transfer: CardTransfer = null,
+	z_offset: int = 0
+) -> CardTransfer:
+	if not is_inside_tree() or candidates.is_empty():
+		return external_transfer if external_transfer else CardTransfer._rejected()
+
+	var accepted: Array[Card] = []
+	if atomic:
+		if not can_accept_group(candidates):
+			return external_transfer if external_transfer else CardTransfer._rejected()
+		var by_source: Dictionary[CardContainer, Array] = {}
+		for card in candidates:
+			var src := card.get_parent() as CardContainer
+			if src and src.has_card(card):
+				if not by_source.has(src):
+					var group_for_src: Array[Card] = []
+					by_source[src] = group_for_src
+				by_source[src].append(card)
+		for src in by_source:
+			var src_group: Array[Card] = []
+			src_group.assign(by_source[src])
+			if not src.can_release_group(src_group):
+				return external_transfer if external_transfer else CardTransfer._rejected()
+		accepted.assign(candidates)
+	else:
+		var seen: Dictionary[Card, bool] = {}
+		for card in candidates:
+			if not is_instance_valid(card) or seen.has(card) or has_card(card):
+				if stop_on_rejection:
+					break
+				continue
+			if max_cards >= 0 and cards.size() + accepted.size() >= max_cards:
+				if stop_on_rejection:
+					break
+				continue
+			var src := card.get_parent() as CardContainer
+			if src and src.has_card(card) and not src.can_release_card(card):
+				if stop_on_rejection:
+					break
+				continue
+			if not _check_conditions(card):
+				if stop_on_rejection:
+					break
+				continue
+			seen[card] = true
+			accepted.append(card)
+		if accepted.is_empty():
+			return external_transfer if external_transfer else CardTransfer._rejected()
+
+	var resolved := CardMoveStyle._resolve(style, self)
+	var insert_at := clampi(index, 0, cards.size()) if index >= 0 else cards.size()
+
+	# Snapshot visual state and source membership before any mutation.
+	var snapshots: Array[Dictionary] = []
+	var affected_sources: Array[CardContainer] = []
+	var source_removals: Dictionary[CardContainer, Array] = {}
+	var moved_set: Dictionary[Card, bool] = {}
+	for card in accepted:
+		var src := card.get_parent() as CardContainer
+		var src_index := -1
+		if src and src.has_card(card):
+			src_index = src.get_card_index(card)
+			if not source_removals.has(src):
+				affected_sources.append(src)
+				source_removals[src] = []
+			source_removals[src].append({"card": card, "index": src_index})
+		else:
+			src = null
+		snapshots.append({
+			"card": card,
+			"source": src,
+			"source_index": src_index,
+			"was_in_tree": card.is_inside_tree(),
+			"from_center": card.get_global_transform() * card.pivot_offset,
+			"from_global_rot": card._get_global_rotation_degrees(),
+			"from_scale": card.scale,
+		})
+		moved_set[card] = true
+
+	# Commit source unregistration, reparenting, face updates, and target registration in one pass.
+	for src in affected_sources:
+		src._suppress_auto_remove = true
+	for snap in snapshots:
+		var card: Card = snap.card
+		var src: CardContainer = snap.source
+		if src:
+			src._stop_card_idle(card)
+			src._raw_unregister(card)
+	for i in snapshots.size():
+		var snap := snapshots[i]
+		var card: Card = snap.card
+		# Newly created cards should load the intended face during _ready().
+		if not snap.was_in_tree:
+			card._apply_move_face(resolved.face)
+		card._reparent_to(self)
+		card._apply_move_face(resolved.face)
+		_raw_register(card, insert_at + i)
+		card._set_global_rotation_degrees(snap.from_global_rot)
+		card.scale = snap.from_scale
+		card.global_position = snap.from_center - card.get_global_transform().basis_xform(card.pivot_offset)
+	for src in affected_sources:
+		src._suppress_auto_remove = false
+
+	# Recompute layout once per affected source and once on target.
+	for src in affected_sources:
+		src._compute_layout()
+		for c in src.cards:
+			if c.holding:
+				continue
+			src._settle_card(c, src.card_move_duration)
+		src._update_card_layer_order()
+
+	_compute_layout()
+	for c in cards:
+		if moved_set.has(c) or c.holding:
+			continue
+		_settle_card(c, resolved.duration)
+	_update_card_layer_order()
+
+	# Emit signals only after both source and target state are committed.
+	for src in affected_sources:
+		var entries: Array = source_removals[src]
+		for entry in entries:
+			var removed_card: Card = entry.card
+			var removed_index: int = entry.index
+			src._handle_card_removed(removed_card, removed_index)
+			src.card_removed.emit(removed_card, removed_index)
+		if src.is_empty():
+			src.container_empty.emit()
+			src._handle_container_empty()
+
+	for i in accepted.size():
+		var added_card: Card = accepted[i]
+		_handle_card_added(added_card, insert_at + i)
+		card_added.emit(added_card, insert_at + i)
 	if is_full():
 		container_full.emit()
 		_handle_container_full()
 
+	var transfer: CardTransfer = external_transfer if external_transfer else CardTransfer.new()
+	transfer.ok = true
+	if external_transfer:
+		transfer.cards.append_array(accepted)
+	else:
+		transfer.cards = accepted.duplicate()
+	var step := maxf(stagger, 0.0)
+	for i in accepted.size():
+		var card: Card = accepted[i]
+		# A card_added listener may have redirected or freed this card.
+		if not is_instance_valid(card) or card.get_parent() != self or not has_card(card):
+			transfer._mark_interrupted()
+			continue
+		var delay := step * float(i)
+		var z_boost := (resolved.flight_z_boost + z_offset + i) if resolved.flight_z_boost > 0 else 0
+		var move := card._get_motion().begin_move(resolved, self, z_boost)
+		transfer._attach_move(move)
+		card._get_motion().apply_container_motion(
+			self,
+			get_card_target_position(card),
+			get_card_target_rotation(card),
+			resolved.duration,
+			resolved,
+			delay,
+			false,
+			z_boost
+		)
+		card._queue_interaction_state_sync()
+		_start_card_idle(card, delay + resolved.duration)
 
-## Unregisters a card from internal state. Triggered by [signal child_exiting_tree].
+	_update_card_layer_order()
+	if not external_transfer:
+		transfer._mark_launched(true)
+		transfer._seal(true)
+	return transfer
+
+
+## Unregisters a card from internal state. Safety fallback triggered by [signal child_exiting_tree].
 func _unregister_card(card: Card) -> void:
 	var index = cards.find(card)
 	if index == -1: return
@@ -299,6 +716,7 @@ func _unregister_card(card: Card) -> void:
 	for c in cards:
 		if c.holding: continue
 		_settle_card(c, card_move_duration)
+	_update_card_layer_order()
 
 	_handle_card_removed(card, index)
 	card_removed.emit(card, index)
@@ -307,7 +725,7 @@ func _unregister_card(card: Card) -> void:
 		_handle_container_empty()
 
 ## Registers a card without triggering layout or signals.
-## Used for atomic multi-card operations like swaps.
+## Used for atomic multi-card operations like swaps and snapshots.
 func _raw_register(card: Card, index: int = -1) -> void:
 	if index < 0 or index > cards.size():
 		cards.append(card)
@@ -318,7 +736,7 @@ func _raw_register(card: Card, index: int = -1) -> void:
 
 
 ## Unregisters a card without triggering layout or signals.
-## Used for atomic multi-card operations like swaps.
+## Used for atomic multi-card operations like swaps and snapshots.
 func _raw_unregister(card: Card) -> void:
 	cards.erase(card)
 	_disconnect_card_signals(card)
@@ -387,10 +805,18 @@ func arrange(duration: float = -1) -> void:
 	_update_card_layer_order()
 
 
-## Tweens a single card to its layout position. Rotation is set directly.
+## Tweens a single card's position, rotation, and scale to its layout target.
 func _settle_card(card: Card, duration: float) -> void:
-	card.rotation_degrees = get_card_target_rotation(card)
-	card._get_motion().apply_container_position(self, get_card_target_position(card), duration, true)
+	card._get_motion().apply_container_motion(
+		self,
+		get_card_target_position(card),
+		get_card_target_rotation(card),
+		duration,
+		move_style,
+		0.0,
+		true,
+		0
+	)
 
 #endregion
 
@@ -443,7 +869,7 @@ func _finish_card_idle(card_ref: WeakRef) -> void:
 		idle_animation.play_animation(layout)
 
 
-## Starts idle on all cards after [param duration] seconds. Used after batch operations.
+## Starts idle on all cards after [param duration] seconds. Used after snapshot restores.
 ## Subsequent calls cancel the previous timer via generation counter.
 func _schedule_idle_restart(duration: float) -> void:
 	if not idle_animation: return
@@ -460,68 +886,12 @@ func _finish_idle_restart(gen: int) -> void:
 #endregion
 
 
-#region Bulk Operations
+#region Utility Operations
 
-## Takes the top [param count] cards at the start of the deal and moves them to [param target].
-## Stops if a selected card is no longer in this container or the target rejects it.
-## Returns how many were moved.
-## [br][br]
-## Without a stagger delay, batching or a zero duration defers layout until all cards are placed.
-func deal_to(target: CardContainer, count: int, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
-	if count <= 0 or cards.is_empty():
-		return 0
-	var to_deal := cards.slice(-mini(count, cards.size()))
-	to_deal.reverse()
-	return (await _transfer_cards_to(to_deal, target, config, stagger, batch, true)).size()
-
-
-## Moves specific cards to [param target].
-## Returns how many were moved.
-## [br][br]
-## Without a stagger delay, batching or a zero duration defers layout until all cards are placed.
-func move_cards_to(card_array: Array[Card], target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
-	return (await _transfer_cards_to(card_array.duplicate(), target, config, stagger, batch, false)).size()
-
-
-## Commits moves in order and returns the cards that were accepted.
-func _transfer_cards_to(
-	candidates: Array[Card], target: CardContainer, config: Card.MoveConfig,
-	stagger: float, batch: bool, stop_on_rejection: bool
-) -> Array[Card]:
-	var moved: Array[Card] = []
-	if not is_instance_valid(target) or target == self:
-		return moved
-	if not config:
-		config = Card.MoveConfig.new()
-	var defer_layout := stagger <= 0.0 and (batch or config.duration == 0.0)
-
-	for i in candidates.size():
-		var card := candidates[i]
-		if not is_instance_valid(target):
-			break
-		if not is_instance_valid(card) or not has_card(card) or not card._move_to(target, config, defer_layout):
-			if stop_on_rejection:
-				break
-			continue
-		moved.append(card)
-		if stagger > 0.0 and i + 1 < candidates.size():
-			await get_tree().create_timer(stagger).timeout
-
-	if defer_layout and not moved.is_empty() and is_instance_valid(target):
-		target._finish_batch_transfer(config.duration)
-	return moved
-
-
-func _finish_batch_transfer(duration: float) -> void:
+func _finish_snapshot_restore(duration: float) -> void:
 	var settle_duration := duration if duration >= 0.0 else card_move_duration
 	arrange(settle_duration)
 	_schedule_idle_restart(settle_duration)
-
-
-## Moves all cards to [param target].
-## Returns how many were moved.
-func move_all_to(target: CardContainer, config: Card.MoveConfig = null, stagger: float = 0.0, batch: bool = false) -> int:
-	return await move_cards_to(cards.duplicate(), target, config, stagger, batch)
 
 
 ## Sorts cards using a custom comparison and re-arranges.
@@ -558,16 +928,20 @@ func clear_and_free() -> void:
 ## Called at the end of [method _ready]. Override for subclass setup.
 func _container_ready() -> void: pass
 
-## Called after a card is registered. Override for custom behavior.
+## Called after a card is added and both source and target state have committed
+## (paired with [signal card_added]). Override for custom behavior.
 func _handle_card_added(card: Card, index: int) -> void: pass
 
-## Called after a card is unregistered. Override for custom behavior.
+## Called after a card is removed and both source and target state have committed
+## (paired with [signal card_removed]). Override for custom behavior.
 func _handle_card_removed(card: Card, index: int) -> void: pass
 
-## Called if container becomes empty. Override for custom behavior.
+## Called after the last card is removed (paired with [signal container_empty]).
+## Override for custom behavior.
 func _handle_container_empty() -> void: pass
 
-## Called if container becomes full. Override for custom behavior.
+## Called when [member max_cards] is reached (paired with [signal container_full]).
+## Override for custom behavior.
 func _handle_container_full() -> void: pass
 
 ## Override to constrain [member max_cards]. Called by the [member max_cards] setter.
@@ -589,6 +963,19 @@ func _check_group_conditions(group: Array[Card]) -> bool:
 		if not can_accept_card(card):
 			return false
 	return true
+
+## Override to restrict when an individual card may leave this container.
+func _check_release_conditions(_card: Card) -> bool: return true
+
+## Override to restrict when a group of cards may leave this container together.
+func _check_release_group_conditions(group: Array[Card]) -> bool:
+	for card in group:
+		if not can_release_card(card):
+			return false
+	return true
+
+## Called after [method reorder_card] moves a card within this container.
+func _handle_card_reordered(_card: Card, _old_index: int, _new_index: int) -> void: pass
 
 ## Override to connect custom signals when a card is registered.
 func _connect_card_signals(card: Card) -> void: pass
@@ -695,6 +1082,8 @@ func _get_minimum_size() -> Vector2:
 func _update_card_layer_order() -> void:
 	for i in range(cards.size()):
 		var card = cards[i]
+		if card._is_in_flight():
+			continue
 		card.z_index = i
 
 #endregion

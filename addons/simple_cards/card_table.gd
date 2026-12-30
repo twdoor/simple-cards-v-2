@@ -113,7 +113,7 @@ func apply_snapshot(snapshot: Dictionary, duration: float = 0.0) -> bool:
 			var entry = snapshot[key][index]
 			_restore_card(card, container, entry)
 		container.cards.assign(order)
-		container._finish_batch_transfer(duration)
+		container._finish_snapshot_restore(duration)
 	return true
 
 
@@ -132,7 +132,11 @@ func _restore_card(card: Card, container: CardContainer, entry: Variant) -> void
 	if back.is_empty():
 		back = CardGlobal.def_back_layout
 	var entering := card.get_parent() != container
-	if not card.get_parent():
+	var had_parent := card.get_parent() != null
+	var from_center := card.get_global_transform() * card.pivot_offset
+	var from_rot := card._get_global_rotation_degrees()
+	var from_scale := card.scale
+	if not had_parent:
 		card.front_layout_name = front
 		card.back_layout_name = back
 		card.is_front_face = face_up
@@ -150,6 +154,10 @@ func _restore_card(card: Card, container: CardContainer, entry: Variant) -> void
 		card.layout_name = layout
 	if entering:
 		container._raw_register(card)
+		if had_parent:
+			card._set_global_rotation_degrees(from_rot)
+			card.scale = from_scale
+			card.global_position = from_center - card.get_global_transform().basis_xform(card.pivot_offset)
 
 
 func _can_apply(snapshot: Dictionary) -> bool:

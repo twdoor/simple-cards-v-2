@@ -50,7 +50,7 @@ func _pile() -> CardPile:
 
 func _card(container: CardContainer, data: CardResource = null) -> Card:
 	var card := Card.new(data)
-	card.move_to(container, Card.MoveConfig.new(0))
+	card.move_to(container, -1, CardMoveStyle.instant())
 	return card
 
 
@@ -145,7 +145,7 @@ func _test_transfer() -> void:
 	_expect(actions.is_empty(), "Snapshot replayed local game actions.")
 	card.get_layout().card_size = Vector2i(105, 150)
 	_expect(card.size == Vector2(105, 150), "Resizing a transferred layout did not update its card.")
-	card.move_to(pile, Card.MoveConfig.new(0))
+	card.move_to(pile, -1, CardMoveStyle.instant())
 	_expect(pile.peek_top() == card, "Creating a table changed normal local moves.")
 
 

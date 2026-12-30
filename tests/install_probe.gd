@@ -16,7 +16,7 @@ func _run() -> void:
 		return
 	var pile := CardPile.new()
 	add_child(pile)
-	card.move_to(pile, Card.MoveConfig.new(0))
+	card.move_to(pile, -1, CardMoveStyle.instant())
 	var table := CardTable.new({&"pile": pile})
 	var snapshot := table.get_snapshot()
 	pile.clear_and_free()

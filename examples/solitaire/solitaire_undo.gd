@@ -132,9 +132,12 @@ func _undo_card_move(record: MoveRecord) -> void:
 	var source_had_auto := _set_auto_update(source, false)
 	var target_had_auto := _set_auto_update(target, false)
 
-	for i in record.cards.size():
-		var card: Card = record.cards[i]
-		card.move_to(source, Card.MoveConfig.new(UNDO_MOVE_DURATION, record.source_index + i))
+	var transfer := source.add_cards(
+		record.cards,
+		record.source_index,
+		0.0,
+		CardMoveStyle.timed(UNDO_MOVE_DURATION)
+	)
 
 	if record.flipped_card:
 		record.flipped_card.is_front_face = false
@@ -144,37 +147,36 @@ func _undo_card_move(record: MoveRecord) -> void:
 	_apply_rules(source)
 	_apply_rules(target)
 
-	# Rearranging a pile can replace its active tweens. Finish undo independently.
-	if not record.cards.is_empty():
-		await get_tree().create_timer(UNDO_MOVE_DURATION, false).timeout
+	await transfer.wait()
 
 
 func _undo_draw(record: MoveRecord) -> void:
-	var config := Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.8)
-	config.face = Card.MoveFace.BACK
-	for i in range(record.drawn_cards.size() - 1, -1, -1):
-		var card: Card = record.drawn_cards[i]
-		card.move_to(starting_pile, config)
+	var reversed_cards := record.drawn_cards.duplicate()
+	reversed_cards.reverse()
+	var transfer := deal_hand.move_cards_to(
+		starting_pile,
+		reversed_cards,
+		0.0,
+		CardMoveStyle.timed(UNDO_MOVE_DURATION * 0.8).with_face(CardMoveStyle.Face.BACK)
+	)
 
 	_apply_rules(deal_hand)
-
-	if not record.drawn_cards.is_empty():
-		await get_tree().create_timer(config.duration, false).timeout
+	await transfer.wait()
 
 
 func _undo_recycle(record: MoveRecord) -> void:
 	var had_auto := _set_auto_update(deal_hand, false)
 
-	var config := Card.MoveConfig.new(UNDO_MOVE_DURATION * 0.6)
-	config.face = Card.MoveFace.FRONT
-	for card in record.recycled_cards:
-		card.move_to(deal_hand, config)
+	var transfer := starting_pile.move_cards_to(
+		deal_hand,
+		record.recycled_cards,
+		0.0,
+		CardMoveStyle.timed(UNDO_MOVE_DURATION * 0.6).with_face(CardMoveStyle.Face.FRONT)
+	)
 
 	_set_auto_update(deal_hand, had_auto)
 	_apply_rules(deal_hand)
-
-	if not record.recycled_cards.is_empty():
-		await get_tree().create_timer(config.duration, false).timeout
+	await transfer.wait()
 
 #endregion
 

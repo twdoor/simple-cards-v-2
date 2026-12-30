@@ -121,7 +121,7 @@ func move_run_to(group: Array[Card], target: SolitaireHand) -> bool:
 	var exposed := cards[source_index - 1] if source_index > 0 else null
 	var was_hidden: bool = exposed != null and not exposed.is_front_face
 
-	if not move_group_to(group, target):
+	if not move_group_to(target, group).ok:
 		return false
 
 	var flipped: Card = exposed if was_hidden and exposed.is_front_face else null

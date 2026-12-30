@@ -69,7 +69,8 @@ asset(brandIcon)
 
 // The same pixel icons used by the addon in the Godot editor.
 const classIcons = {
-  Card: 'card', CardMesh3D: 'card_mesh_3d', CardAtlasBaker: 'card_mesh_3d',
+  Card: 'card', CardMoveStyle: 'card_animation', CardTransfer: 'card_container',
+  CardMesh3D: 'card_mesh_3d', CardAtlasBaker: 'card_mesh_3d',
   CardResource: 'card_resource', CardLayout: 'card_layout',
   CardContainer: 'card_container', CardHand: 'card_hand', CardPile: 'card_pile',
   CardSlot: 'card_slot', CardMat: 'card_mat', CardDeck: 'card_deck', CardDeckManager: 'card_deck',

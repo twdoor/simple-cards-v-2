@@ -2,17 +2,17 @@
 extends Control
 
 
-##Emitted when a card starts being held/dragged
+## Emitted when a card starts being held/dragged.
 signal holding_card(card: Card)
-##Emitted when a card stops being held/dragged
+## Emitted when a card stops being held/dragged.
 signal dropped_card
-##Emitted when layouts have been loaded
+## Emitted when layouts have been loaded.
 signal layouts_loaded
-##Emitted when a layout is registered
+## Emitted when a layout is registered.
 signal layout_registered(layout_id: StringName)
-##Emitted when a layout is unregistered
+## Emitted when a layout is unregistered.
 signal layout_unregistered(layout_id: StringName)
-##Emitted when layouts are refreshed
+## Emitted when layouts are refreshed.
 signal layouts_refreshed()
 
 
@@ -20,7 +20,7 @@ const DEFAULT_LAYOUT = "res://addons/simple_cards/card/card_layout/default_card_
 const DEFAULT_BACK_LAYOUT = "res://addons/simple_cards/card/card_layout/default_card_back_layout.tscn"
 const CACHE_PATH = "res://addons/simple_cards/editor/layout_cache.json"
 
-##Default front layout ID used. [color=blue]Set[/color] this to the layout ID you want in your scene
+## Default front layout ID used when a card does not specify one.
 var def_front_layout: StringName = LayoutID.DEFAULT:
 	set(value):
 		if value.is_empty() or has_layout(value):
@@ -28,7 +28,7 @@ var def_front_layout: StringName = LayoutID.DEFAULT:
 		else:
 			push_warning("CardGlobal: Layout ID '%s' not found" % value)
 
-##Default back layout ID used.
+## Default back layout ID used when a card does not specify one.
 var def_back_layout: StringName = LayoutID.DEFAULT_BACK:
 	set(value):
 		if value.is_empty() or has_layout(value):
@@ -36,16 +36,17 @@ var def_back_layout: StringName = LayoutID.DEFAULT_BACK:
 		else:
 			push_warning("CardGlobal: Layout ID '%s' not found" % value)
 
-##Dictionary: {layout_id: path} - All enabled layouts
+## Dictionary: {layout_id: path} - All enabled layouts.
 var _layout_paths: Dictionary = {}
-##Dictionary: {layout_id: tags} - Tags for each layout
+## Dictionary: {layout_id: tags} - Tags for each layout.
 var _layout_tags: Dictionary = {}
-##Dictionary: {tag: [layout_ids]} - Layouts grouped by tags
+## Dictionary: {tag: [layout_ids]} - Layouts grouped by tags.
 var _layouts_by_tag: Dictionary = {}
 
-##Use in the _init function of the [Card]. Makes sure every card instantiated has a unique name.
+## Counter used by [Card] to assign a unique default node name to each new instance.
 var card_index: int
-##General held item system. Makes possible dragging and holding only one card
+## Currently held/dragged [Card], or [code]null[/code] when idle.
+## Setting this starts or ends centralized drag hover and drop tracking.
 var current_held_item: Card = null:
 	set(value):
 		var previous: Card = current_held_item if is_instance_valid(current_held_item) else null
@@ -80,7 +81,7 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _atlas_baker: CardAtlasBaker = null
 
 
-##Global function to get cursor position
+## Global function to get cursor position.
 func get_cursor_position() -> Vector2:
 	if _cursor_override is Vector2:
 		return _cursor_override
@@ -259,7 +260,7 @@ static func _is_drawn_after(a: Node, b: Node) -> bool:
 	return false
 
 
-##Load layouts from the editor-generated cache file
+## Load layouts from the editor-generated cache file.
 func _load_layouts_from_cache() -> void:
 	_layout_paths.clear()
 	_layout_tags.clear()
@@ -320,7 +321,7 @@ func _register_default_layouts() -> void:
 		_register_layout_entry("default_back", DEFAULT_BACK_LAYOUT, [])
 
 
-##Register a layout in internal dictionaries.
+## Register a layout in internal dictionaries.
 func _register_layout_entry(layout_id: String, path: String, tags: Array) -> void:
 	if not ResourceLoader.exists(path):
 		push_warning("CardGlobal: Layout path for '%s' does not exist: %s" % [layout_id, path])
@@ -335,7 +336,7 @@ func _register_layout_entry(layout_id: String, path: String, tags: Array) -> voi
 		_layouts_by_tag[tag].append(layout_id)
 
 
-##Returns all available layout IDs
+## Returns all available layout IDs.
 func get_available_layouts() -> Array[StringName]:
 	var result: Array[StringName] = []
 	for key in _layout_paths.keys():
@@ -344,12 +345,12 @@ func get_available_layouts() -> Array[StringName]:
 	return result
 
 
-##Returns true if a layout ID is currently registered and enabled.
+## Returns true if a layout ID is currently registered and enabled.
 func has_layout(layout_id: StringName) -> bool:
 	return str(layout_id) in _layout_paths
 
 
-##Get layouts by tag.
+## Get layouts by tag.
 func get_layouts_by_tag(tag: String) -> Array[StringName]:
 	var result: Array[StringName] = []
 	if tag in _layouts_by_tag:
@@ -358,7 +359,7 @@ func get_layouts_by_tag(tag: String) -> Array[StringName]:
 	return result
 
 
-##Get all tags that have layouts
+## Get all tags that have layouts.
 func get_all_layout_tags() -> Array[String]:
 	var result: Array[String] = []
 	for tag in _layouts_by_tag.keys():
@@ -367,12 +368,12 @@ func get_all_layout_tags() -> Array[String]:
 	return result
 
 
-##Get tags for a specific layout
+## Get tags for a specific layout.
 func get_layout_tags(layout_id: StringName) -> Array:
 	return _layout_tags.get(str(layout_id), []).duplicate()
 
 
-##Returns the registered path for a layout ID, with fallback to a face default.
+## Returns the registered path for a layout ID, with fallback to a face default.
 func get_layout_path(layout_id: StringName = &"", fallback_id: StringName = &"") -> String:
 	if not layout_id.is_empty() and has_layout(layout_id):
 		return _layout_paths[str(layout_id)]
@@ -392,7 +393,7 @@ func get_layout_path(layout_id: StringName = &"", fallback_id: StringName = &"")
 	return ""
 
 
-##Returns the ID that will be used for a requested layout/fallback pair.
+## Returns the ID that will be used for a requested layout/fallback pair.
 func resolve_layout_id(layout_id: StringName = &"", fallback_id: StringName = &"") -> StringName:
 	if not layout_id.is_empty() and has_layout(layout_id):
 		return layout_id
@@ -405,8 +406,8 @@ func resolve_layout_id(layout_id: StringName = &"", fallback_id: StringName = &"
 	return LayoutID.DEFAULT
 
 
-##Given a layout ID, instantiate and return the layout.
-##If empty or invalid, returns the configured fallback layout.
+## Given a layout ID, instantiate and return the layout.
+## If empty or invalid, returns the configured fallback layout.
 func create_layout(layout_id: StringName = &"", fallback_id: StringName = &"") -> CardLayout:
 	var path := get_layout_path(layout_id, fallback_id)
 	
@@ -427,7 +428,7 @@ func create_layout(layout_id: StringName = &"", fallback_id: StringName = &"") -
 	return instance
 
 
-##Reload layouts from cache (useful if cache was updated externally)
+## Reload layouts from cache (useful if cache was updated externally).
 func refresh_layouts() -> void:
 	_load_layouts_from_cache()
 	layouts_refreshed.emit()

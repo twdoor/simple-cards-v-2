@@ -45,7 +45,7 @@
 <ol>
   <li><code>get_run()</code> finds the legal sequence starting with the grabbed card. <code>_get_drag_companions()</code> makes the remaining cards follow it.</li>
   <li>A <code>CardMat</code> reports the source and the entire group. The destination forwards them to the source hand's <code>move_run_to()</code>.</li>
-  <li>The destination checks the leading card and every adjacent pair. <code>move_group_to()</code> transfers the whole group on success. A rejected run leaves both columns unchanged.</li>
+  <li>The destination checks the leading card and every adjacent pair. <code>move_group_to()</code> transfers the whole group synchronously on success. A rejected run leaves both columns unchanged.</li>
   <li>The source reveals the next card. <a href="../../examples/solitaire/solitaire_undo.gd">solitaire_undo.gd</a> records enough information to reverse the move.</li>
 </ol>
 <p>For a simpler rule, attach this script to a CardHand to accept only face-up cards. Use <code>_check_group_conditions()</code> for rules that depend on the sequence as a whole.</p>

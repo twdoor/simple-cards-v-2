@@ -8,8 +8,20 @@
   <li><strong>Large decks.</strong> The baker splits large batches across captures. Each page and capture fits within 2,048 × 2,048 pixels by default. Use <code>max_texture_size</code> to <a href="cards-3d.html#choose-a-texture-size">change the limit</a>.</li>
   <li><strong>3D table example.</strong> <a href="examples.html#3d-table">Flip cards, change their finish, drop them onto a table</a> or compare grids of 52 and 200 rotating cards. The grid camera adjusts when you resize the window.</li>
 </ul>
+<h3>Card movement</h3>
+<ul>
+  <li><strong>Unified transfer engine.</strong> Every container and <code>Card.move_to()</code> transfer now runs synchronously through one pipeline on <a href="api-cardcontainer.html">CardContainer</a>. Membership, faces and layouts commit immediately in a single pass per affected container.</li>
+  <li><strong>Reusable styles.</strong> Added <a href="api-cardmovestyle.html">CardMoveStyle</a> (with <code>CardMoveStyle.Face</code>) for Inspector presets and non-mutating <code>with_*()</code> chaining: duration, entry face, transition/ease curve, built-in <code>arc_height</code>, <code>flight_z_boost</code> and optional custom <code>position_callable</code>. Containers now expose <code>entry_face</code> and <code>move_style</code> defaults.</li>
+  <li><strong>Synchronous handles.</strong> Every transfer and standalone <code>Card.tween_to()</code> now returns a <a href="api-cardtransfer.html">CardTransfer</a> handle with <code>ok</code>, <code>cards</code>, <code>count</code>, <code>wait()</code> (arrival) and <code>wait_launched()</code> (parallel staggered chains). Deferred <code>finished</code> and <code>launched</code> signals never deadlock on instant or rejected moves.</li>
+  <li><strong>Reorder, detach and standalone motion.</strong> Added <code>CardContainer.reorder_card()</code> (with <code>_handle_card_reordered()</code>), <code>CardContainer.remove_card()</code> and <code>Card.tween_to()</code>. Card transfers now interpolate rotation and scale smoothly, elevate flying cards via <code>flight_z_boost</code> and emit <code>Card.move_completed</code> consistently across single, bulk, group, swap and reorder transfers.</li>
+  <li><strong>Explicit source release.</strong> Added <code>can_release_card()</code>, <code>can_release_group()</code>, <code>_check_release_conditions()</code> and <code>_check_release_group_conditions()</code> so containers control outgoing moves cleanly instead of relying on <code>child_exiting_tree</code>.</li>
+  <li><strong>Performance and smooth batching.</strong> Non-staggered bulk moves and deck setup compute layout once per source and target. Staggered deals launch card 0 immediately and schedule remaining cards via chained intervals. Resting stationary cards no longer spawn no-op position tweens, and unchanged active flight tweens are no longer restarted during layout updates.</li>
+</ul>
 <h3>Fixes</h3>
 <ul>
+  <li><code>CardSlot</code> now initializes <code>card_move_duration</code> to <code>0.15</code> in <code>_init()</code> instead of overwriting Inspector edits during <code>_ready()</code>.</li>
+  <li><code>CardHand</code> now preserves dragged, follower, focused and in-flight <code>z_index</code> values during container layer updates.</li>
+  <li>Indexed bulk inserts (<code>index &gt;= 0</code>) now preserve the supplied card array order instead of reversing it.</li>
   <li>Dragging cards in a <code>CardHand</code> and centering them in a <code>CardSlot</code> now account for scaled or rotated parents.</li>
   <li><code>CardGlobal.get_layout_tags()</code> accepts <code>StringName</code> IDs and returns a copy so callers can edit tags without changing the registered layout.</li>
   <li>Opening the project on another machine no longer changes <code>layout_cache.json</code> solely because the scene timestamps differ.</li>
@@ -17,6 +29,10 @@
 </ul>
 <h3 id="upgrading-from-215">Upgrading from 2.15</h3>
 <ul>
+  <li><strong>Movement API.</strong> Replaced <code>Card.MoveConfig</code> and <code>Card.MoveFace</code> with <a href="api-cardmovestyle.html">CardMoveStyle</a> and <code>CardMoveStyle.Face</code> (including <code>CardDeckManager.starting_face</code>), and removed <code>Card.tween_to_container_position()</code>. Use <code>Card.move_to(target, index, style)</code> or container transfer helpers.</li>
+  <li><strong>Synchronous transfers.</strong> <code>Card.move_to()</code>, <code>deal_to()</code>, <code>move_cards_to()</code>, <code>move_group_to()</code>, <code>move_all_to()</code> and <code>CardSlot.swap_with()</code> are now synchronous and return a <a href="api-cardtransfer.html">CardTransfer</a>. Check <code>.ok</code> / <code>.count</code> immediately, call <code>await transfer.wait()</code> for arrival, or call <code>await transfer.wait_launched()</code> to chain staggered deals in parallel.</li>
+  <li><strong>Target-first parameter order.</strong> <code>move_cards_to(target, cards, stagger, style)</code> and <code>move_group_to(target, group, index, style)</code> now take <code>target</code> first to match <code>deal_to()</code> and <code>move_all_to()</code>.</li>
+  <li><strong>Locked slots and signal order.</strong> <code>CardSlot.slot_locked</code> now blocks programmatic transfers out via <code>can_release_card()</code>; call <code>unlock()</code> first when moving a card out in code. <code>card_removed</code> and <code>card_added</code> now emit after both source and target state have committed, and indexed bulk inserts preserve array order.</li>
   <li>Existing 2D games can keep their layouts and containers. If you copied <code>examples/cards/viewport_layout/</code> into your project, update that folder to apply the atlas size limit to its shader passes during 3D baking.</li>
   <li>For placement previews, use the boolean returned by <code>CardSlot.can_accept_card()</code>. Only rejected drops emit <code>card_rejected</code> and call <code>_handle_card_rejected()</code>.</li>
   <li><code>CardPile.shuffle()</code> now calls <code>_handle_shuffled_pile()</code>. Changing <code>CardSlot.slot_locked</code> calls <code>_handle_slot_lock_changed()</code> once per change. If you connected a signal to the same callback as a workaround, remove that connection to avoid handling events twice.</li>

@@ -8,7 +8,7 @@ signal card_clicked(card: Card)
 signal card_hovered()
 ## Emitted when mouse exits card area.
 signal card_unhovered()
-## Emitted when drag threshold exceeded.
+## Emitted when the drag threshold is exceeded.
 signal drag_started(card: Card)
 ## Emitted when drag completes.
 signal drag_ended(card: Card)
@@ -219,86 +219,37 @@ func _drag(delta: float) -> void:
 
 #region Movement
 
-## Face to use when a card moves into a container.
-enum MoveFace { KEEP, FRONT, BACK }
-
-## Configuration object for [method move_to] and bulk move operations.
-## Bundles movement parameters into a single reusable object.
-## [br][br]
-## [b]position_callable[/b]: Override the default tween-based movement.
-## Signature: [code](card: Card, target_pos: Vector2, duration: float) -> Tween[/code].
-class MoveConfig:
-	## Tween duration. [code]-1[/code] uses the target container's default.
-	## [code]0[/code] snaps instantly.
-	var duration: float = -1
-	## Insertion index. [code]-1[/code] appends to end.
-	var index: int = -1
-	## Face applied on entry. By default, the card keeps its current face.
-	var face: MoveFace = MoveFace.KEEP
-	## Return the movement tween or [code]null[/code] for a snap. Rearrangement
-	## can call this again with a new destination while the move is active.
-	## Signature: [code](card: Card, target_pos: Vector2, duration: float) -> Tween[/code].
-	var position_callable: Callable
-
-	func _init(p_duration: float = -1, p_index: int = -1) -> void:
-		duration = p_duration
-		index = p_index
+## Moves this card into [param target]. Synchronous wrapper around [method CardContainer.add_card].
+## Ownership and layout commit immediately; inspect [member CardTransfer.ok] or
+## [code]await transfer.wait()[/code] when later logic depends on arrival.
+func move_to(target: CardContainer, index: int = -1, style: CardMoveStyle = null) -> CardTransfer:
+	if not is_instance_valid(target):
+		return CardTransfer._rejected()
+	return target.add_card(self, index, style)
 
 
-## Transfers immediately. Await to get [code]true[/code] on arrival or
-## [code]false[/code] on rejection, cancellation or replacement by another move.
-func move_to(target: CardContainer, config: MoveConfig = null) -> bool:
-	var move := _move_to(target, config)
-	if not move:
-		return false
-	if not move.done:
-		await move.finished
-	return move.arrived
-
-
-func _move_to(target: CardContainer, config: MoveConfig, defer_layout: bool = false) -> CardMotion.Move:
-	if _is_dragging_stack() or not is_instance_valid(target) or not target.can_accept_card(self):
-		return null
-	if !config: config = MoveConfig.new()
-
-	var from_center := get_global_transform() * pivot_offset
-
-	# Newly created cards should load the intended face during _ready().
-	if not is_inside_tree():
-		_apply_move_face(config.face)
-	_reparent_to(target)
-	_apply_move_face(config.face)
-	target._register_card(self, config.index, defer_layout)
-	# A card_added listener may have immediately redirected this card.
-	if get_parent() != target or not target.has_card(self):
-		return null
-	kill_all_tweens()
-	global_position = from_center - get_global_transform().basis_xform(pivot_offset)
-	var motion := _get_motion()
-	var move := motion.begin_move(config.position_callable, defer_layout)
-	_queue_interaction_state_sync()
-
-	if defer_layout:
-		return move
-
-	var duration := config.duration if config.duration >= 0.0 else target.card_move_duration
-	rotation_degrees = target.get_card_target_rotation(self)
-	target._update_card_layer_order()
-	motion.apply_container_position(target, target.get_card_target_position(self), duration)
-	return move
-
-
-func _is_dragging_stack() -> bool:
-	var hand := get_parent() as CardHand
-	return hand != null and hand._is_dragging_stack(self)
-
-
-func _apply_move_face(face: MoveFace) -> void:
+func _apply_move_face(face: CardMoveStyle.Face) -> void:
 	match face:
-		MoveFace.FRONT:
+		CardMoveStyle.Face.FRONT:
 			is_front_face = true
-		MoveFace.BACK:
+		CardMoveStyle.Face.BACK:
 			is_front_face = false
+
+
+func _is_in_flight() -> bool:
+	return _motion != null and _motion.is_in_flight()
+
+
+func _get_global_rotation_degrees() -> float:
+	return rad_to_deg(get_global_transform().get_rotation())
+
+
+func _set_global_rotation_degrees(deg: float) -> void:
+	var parent_ci := get_parent() as CanvasItem
+	if parent_ci:
+		rotation_degrees = deg - rad_to_deg(parent_ci.get_global_transform().get_rotation())
+	else:
+		rotation_degrees = deg
 
 
 ## Reparents this card to [param new_parent], preserving global position.
@@ -463,9 +414,15 @@ func tween_position(desired_position: Vector2, duration: float = .3, global: boo
 	_get_motion().tween_position(desired_position, duration, global)
 
 
-## Tweens to a container-local target while preserving visual continuity across reparenting.
-func tween_to_container_position(target: CardContainer, target_position: Vector2, duration: float = .3, emit_complete: bool = false) -> void:
-	_get_motion().tween_to_container_position(target, target_position, duration, emit_complete)
+## Tweens a standalone card's position, rotation, and scale using an optional [CardMoveStyle].
+func tween_to(
+	target_position: Vector2,
+	target_rotation_deg: float = 0.0,
+	target_scale: Vector2 = Vector2.ONE,
+	style: CardMoveStyle = null,
+	global: bool = false
+) -> CardTransfer:
+	return _get_motion().tween_free(target_position, target_rotation_deg, target_scale, style, global)
 
 func _set_movement_rotation(delta: float) -> void:
 	var desired_rotation: float = clamp(
@@ -562,7 +519,7 @@ func refresh_layout() -> void:
 	if _layout:
 		_layout._update_display()
 
-## Flips the card face.
+## Flips the card face and emits [signal card_flipped].
 func flip() -> void:
 	is_front_face = !is_front_face
 	card_flipped.emit(is_front_face)

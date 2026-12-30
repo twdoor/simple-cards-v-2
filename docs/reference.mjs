@@ -8,6 +8,7 @@ import { icon } from './template.mjs'
 const hooks = new Set(`_card_ready _layout_ready _update_display _flip_in _flip_out _focus_in _focus_out
   _container_ready _handle_card_added _handle_card_removed _handle_container_empty _handle_container_full
   _clamp_max_cards _apply_card_state _restore_card_state _check_conditions _check_group_conditions
+  _check_release_conditions _check_release_group_conditions _handle_card_reordered
   _connect_card_signals _disconnect_card_signals _compute_raw_cards _handle_clicked_card _handle_reordered_cards
   _get_drag_companions _get_companion_offsets _handle_shuffled_pile _on_card_clicked _handle_card_entered
   _handle_card_exited _handle_card_dropped_on _handle_slot_lock_changed _handle_slot_hovered
@@ -138,7 +139,10 @@ export function classPages(api, pages) {
 
 // Link common entry points directly to working examples in the guides.
 const recipes = {
-  'Card.MoveConfig.position_callable': ['movement.html#animate-a-curved-path', 'Animate a curved path'],
+  'CardMoveStyle.position_callable': ['movement.html#animate-a-curved-path', 'Animate a curved path'],
+  'CardMoveStyle.arc_height': ['movement.html#animate-a-curved-path', 'Built-in flight arc'],
+  'CardTransfer.wait': ['movement.html#wait-for-arrival', 'Wait for arrival'],
+  'CardTransfer.wait_launched': ['movement.html#wait-for-arrival', 'Chain staggered deals'],
   'CardContainer.can_accept_group': ['movement.html#accept-a-whole-group', 'Check a whole group'],
   'Card.move_to': ['first-card.html#5-move-the-card-into-a-hand', 'Move a card into a hand'],
   'Card.card_clicked': ['dealing.html#follow-one-click', 'Handle a discard'],

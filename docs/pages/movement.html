@@ -1,36 +1,38 @@
 <h1>Moving cards between containers</h1>
-<p>Use the card’s transfer methods to keep its parent, order, interaction state and animation in sync. Start with the <a href="dealing.html">five-card hand</a> if you need a scene to try these examples in.</p>
+<p>Every transfer goes through one synchronous engine on <code>CardContainer</code> that commits ownership, face state and layout immediately, then returns a <code>CardTransfer</code> handle. Start with the <a href="dealing.html">five-card hand</a> if you need a scene to try these examples in.</p>
 
 <h2>Choose a transfer</h2>
 <table>
 <thead><tr><th>Goal</th><th>Call</th><th>Result</th></tr></thead>
 <tbody>
-<tr><td>Wait for one card</td><td><code>Card.move_to()</code></td><td>True on arrival, false on rejection or cancellation.</td></tr>
-<tr><td>Draw from the top</td><td><code>CardContainer.deal_to()</code></td><td>Number accepted before the first failed transfer.</td></tr>
-<tr><td>Move a selection</td><td><code>CardContainer.move_cards_to()</code></td><td>Number accepted. Skips rejected cards and continues.</td></tr>
-<tr><td>Empty a pile</td><td><code>CardContainer.move_all_to()</code></td><td>Number accepted. Rejected cards stay in the source.</td></tr>
-<tr><td>Keep a run together</td><td><code>CardContainer.move_group_to()</code></td><td>True if the whole group moved. Otherwise both containers stay unchanged.</td></tr>
+<tr><td>Move one card (container or standalone)</td><td><code>Card.move_to()</code> / <code>CardContainer.add_card()</code></td><td><code>CardTransfer</code> with <code>ok</code> and <code>cards</code>.</td></tr>
+<tr><td>Draw from the top</td><td><code>CardContainer.deal_to(target, count, stagger, style)</code></td><td><code>CardTransfer</code> stopping before the first failed transfer.</td></tr>
+<tr><td>Move a selection</td><td><code>CardContainer.move_cards_to(target, cards, stagger, style)</code></td><td><code>CardTransfer</code> skipping rejected cards.</td></tr>
+<tr><td>Empty a pile</td><td><code>CardContainer.move_all_to(target, stagger, style)</code></td><td><code>CardTransfer</code> leaving rejected cards in source.</td></tr>
+<tr><td>Keep a run together</td><td><code>CardContainer.move_group_to(target, group, index, style)</code></td><td>Atomic <code>CardTransfer</code>. Rejection leaves both containers unchanged.</td></tr>
+<tr><td>Reorder in place</td><td><code>CardContainer.reorder_card(card, index, style)</code></td><td><code>CardTransfer</code> animating the updated order.</td></tr>
+<tr><td>Detach to standalone</td><td><code>CardContainer.remove_card(card, parent)</code></td><td><code>true</code> if released and reparented.</td></tr>
+<tr><td>Exchange two slots</td><td><code>CardSlot.swap_with(other, style)</code></td><td>Atomic <code>CardTransfer</code> covering both cards.</td></tr>
 </tbody>
 </table>
 
 <h2>Wait for arrival</h2>
-<p>Pass a drawn card and a hand to this function. The second constructor argument inserts the card at index zero. Leave it at <code>-1</code> to append instead.</p>
+<p>Every transfer is synchronous and takes an optional <code>CardMoveStyle</code>. Leave <code>index</code> at <code>-1</code> to append, or pass <code>0</code> to insert at the front (multi-card inserts preserve array order). Call <code>await transfer.wait()</code> only when later code depends on the animation finishing.</p>
 <pre data-check="Reveal"><code class="language-gdscript">func reveal(card: Card, hand: CardHand) -> void:
-    var config := Card.MoveConfig.new(0.25, 0)
-    config.face = Card.MoveFace.FRONT
-    if await card.move_to(hand, config):
+    var style := CardMoveStyle.timed(0.25).with_face(CardMoveStyle.Face.FRONT)
+    var transfer := card.move_to(hand, 0, style)
+    if await transfer.wait():
         print("Arrived at index ", hand.get_card_index(card))
 </code></pre>
-<p>The target checks the card’s current state first. After acceptance, the requested face is set before layout and <code>CardContainer.card_added</code>. Membership changes immediately. You can omit <code>await</code> to start several moves together.</p>
-<p>The default duration of <code>-1</code> uses the target’s <code>card_move_duration</code>. Use <code>0</code> to snap into place. If another card joins the hand, the original wait follows the new destination. If <code>arrange(0)</code> completes a pending move, the waiting code resumes after the layout pass. A replacement move cancels the previous wait.</p>
-<p>Bulk calls take <code>stagger</code> and <code>batch</code> after the move configuration. A positive stagger spaces out the starts. With no stagger, batching or a zero duration delays arrangement until the cards have joined. The count tells you how many transfers were accepted. Listen for <code>Card.move_completed</code> to observe individual arrivals.</p>
+<p>The source checks <code>can_release_card()</code> and the target checks <code>can_accept_card()</code> first. On acceptance, membership, face state and layouts commit in a single pass before <code>card_removed</code> and <code>card_added</code> emit, so listeners always see consistent containers.</p>
+<p>A default duration of <code>-1</code> inherits the target’s <code>card_move_duration</code>. Use <code>CardMoveStyle.instant()</code> (or duration <code>0</code>) to snap immediately. Instant and rejected handles return immediately from <code>wait()</code> and <code>wait_launched()</code> and still defer <code>finished</code> and <code>launched</code> so awaiting them never deadlocks. Positive <code>stagger</code> launches the first card immediately and schedules each remaining card <code>stagger</code> seconds apart; use <code>wait_launched()</code> to chain parallel deals (as in Solitaire) or <code>wait()</code> to wait for every card to land. Listen for <code>Card.move_completed</code> to react to each card as it lands.</p>
+<p>Set <code>entry_face</code> on a container (<code>KEEP</code>, <code>FRONT</code> or <code>BACK</code>) to avoid passing a face on every call, and assign a reusable <code>CardMoveStyle</code> to <code>move_style</code> for container-wide curves, arcs or z-boost defaults. Override either per move with <code>style.with_face(...)</code> or another <code>with_*()</code> helper. Standalone cards outside containers can use <code>Card.tween_to(position, rotation_deg, scale, style)</code> for the same styled motion and <code>CardTransfer</code> handle.</p>
 
 <h2>Animate a curved path</h2>
-<p>In the <a href="dealing.html#follow-one-click">discard example</a>, paste these two functions into the game script and change <code>if await card.move_to(discard):</code> to <code>if await arc_to(card, discard):</code>. The selected card rises above the row and lands on the discard pile.</p>
+<p>For a simple upward arc, pass <code>CardMoveStyle.arc(100.0, 0.4)</code> — no callback required. For a fully custom trajectory, supply <code>position_callable</code> via <code>with_path()</code>:</p>
 <pre data-check="ArcTransfer"><code class="language-gdscript">func arc_to(card: Card, target: CardContainer) -> bool:
-    var config := Card.MoveConfig.new(0.4)
-    config.position_callable = _curve
-    return await card.move_to(target, config)
+    var style := CardMoveStyle.timed(0.4).with_path(_curve)
+    return await card.move_to(target, -1, style).wait()
 
 func _curve(card: Card, end: Vector2, duration: float) -> Tween:
     var start := card.position
@@ -41,14 +43,14 @@ func _curve(card: Card, end: Vector2, duration: float) -> Tween:
     , 0.0, 1.0, duration)
     return tween
 </code></pre>
-<p>Return the Tween or <code>null</code> for an instant move. The card emits its own completion signal. A rearrangement stops the old tween and calls <code>position_callable</code> again. Read the current position inside the callback so the path continues from the card’s visible position.</p>
+<p>Return the Tween or <code>null</code> for an instant move. The card handles rotation, scale reset, <code>flight_z_boost</code> and completion. A rearrangement stops the old tween and calls <code>position_callable</code> again. Read the current position inside the callback so the path continues from the card’s visible position.</p>
 
 <h2>Accept a whole group</h2>
 <p>A <code>CardMat</code> reports the source and the ordered cards that were dropped. Connect its <code>CardMat.card_dropped</code> signal to a handler like this one on a target hand.</p>
 <pre data-check="DropRun"><code class="language-gdscript">extends CardHand
 
 func accept_drop(source: CardContainer, group: Array[Card]) -> void:
-    if source and source.move_group_to(group, self):
+    if source and source.move_group_to(self, group).ok:
         print("Received ", group.size(), " cards")
 
 func _check_group_conditions(group: Array[Card]) -> bool:
@@ -59,7 +61,7 @@ func _check_group_conditions(group: Array[Card]) -> bool:
 <h2>Control clicks and drops</h2>
 <ul>
   <li>Set <code>card.undraggable = true</code> to keep clicks while blocking drag. Set <code>card.disabled = true</code> to disable button input as well.</li>
-  <li>A <code>CardSlot</code> holds one card. A direct move to an occupied slot is rejected. For a drag onto an occupied slot, <code>allow_swap</code> controls whether the drop can exchange the cards. To exchange two occupied slots in code, use <code>CardSlot.swap_with()</code>.</li>
+  <li>A <code>CardSlot</code> holds one card. A direct move to an occupied slot is rejected. For a drag onto an occupied slot, <code>allow_swap</code> controls whether the drop can exchange the cards. To exchange two occupied slots in code, use <code>CardSlot.swap_with()</code>. Locking a slot (<code>slot_locked = true</code>) blocks both incoming and outgoing transfers — including programmatic moves — through <code>can_release_card()</code>; call <code>unlock()</code> first when moving a card out in code.</li>
   <li>A <code>CardPile</code> disables its cards on entry. The <a href="../../examples/cards/clickable_pile.gd">clickable pile example</a> enables just the top card to open a preview.</li>
 </ul>
 
