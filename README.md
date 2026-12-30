@@ -16,7 +16,7 @@ Build card games in **Godot 4.7.2+**. Design a card face once with Godot Control
 2. Enable **SimpleCards** in **Project → Project Settings → Plugins**.
 3. [Create your first 2D card](https://twdoor.github.io/simple-cards-v-2/first-card.html) or [flip a card in 3D](https://twdoor.github.io/simple-cards-v-2/cards-3d.html). Both guides start with just the addon.
 
-**3D cards require Simple Cards 2.16 or later.** If your release is missing `CardMesh3D`, use the addon and examples from this checkout together.
+**3D cards and the redesigned movement API require Simple Cards 2.16 or later.**
 
 ## Try the examples
 
